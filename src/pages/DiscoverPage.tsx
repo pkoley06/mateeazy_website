@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   SlidersHorizontal,
   MapPin,
-  Heart,
   Sparkles,
   LocateFixed,
   Briefcase,
@@ -16,6 +15,7 @@ import { useToast } from '../context/ToastContext';
 import { FilterModal } from '../components/FilterModal';
 import { RoomFinderModal } from '../components/RoomFinderModal';
 import { PlaceAutocompleteInput } from '../components/PlaceAutocompleteInput';
+import { HeartPill, RoomCard } from '../components/RoomCard';
 
 const SAVED_LOC_KEY = 'mateeazy_last_location';
 
@@ -43,13 +43,17 @@ export function DiscoverPage() {
   const { profile } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const initialLoc = getInitialLocation();
   const [cards, setCards] = useState<DiscoveryCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [geoReady, setGeoReady] = useState(initialLoc.hasSaved);
   const [showFilters, setShowFilters] = useState(false);
-  const [showRoomFinder, setShowRoomFinder] = useState(false);
+  // After "What brings you here?" and the habits, the search area opens here.
+  const [showRoomFinder, setShowRoomFinder] = useState(
+    Boolean((location.state as { openFinder?: boolean } | null)?.openFinder)
+  );
   const [tab, setTab] = useState<'ALL' | 'ROOMS' | 'FLATMATES'>('ALL');
   const [coords, setCoords] = useState<{ lat: number; lng: number }>({
     lat: initialLoc.lat,
@@ -434,146 +438,22 @@ export function DiscoverPage() {
               );
             }
 
-            // Room Listing Card (matching discover.jpg)
-            const cover = card.photoUrls[0] || '/assets/img/room-balcony.jpg';
             return (
-              <article
+              <RoomCard
                 key={card.listingId!}
-                className="card card-interactive"
-                style={{ overflow: 'hidden', cursor: 'pointer', display: 'flex', flexDirection: 'column', padding: 12, gap: 10 }}
+                card={card}
                 onClick={() =>
                   navigate(`/discover/room/${card.listingId}`, {
                     state: { card },
                   })
                 }
-              >
-                {/* Rounded Photo Frame with Overlapping Host Avatar */}
-                <div style={{ position: 'relative', width: '100%', height: 205 }}>
-                  <div
-                    style={{
-                      position: 'relative',
-                      width: '100%',
-                      height: '100%',
-                      borderRadius: 16,
-                      overflow: 'hidden',
-                      background: 'var(--surface-alt)',
-                    }}
-                  >
-                    <img
-                      src={cover}
-                      alt={card.title || 'Room'}
-                      style={{
-                        position: 'absolute',
-                        inset: 0,
-                        width: '100%',
-                        height: '100%',
-                        objectFit: 'cover',
-                      }}
-                    />
-                    {card.matchPercentage != null && (
-                      <span
-                        className="chip gold"
-                        style={{
-                          position: 'absolute',
-                          top: 10,
-                          left: 10,
-                          fontWeight: 700,
-                          boxShadow: '0 4px 12px rgba(0,0,0,0.18)',
-                        }}
-                      >
-                        {Math.round(card.matchPercentage)}% match
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={(e) => toggleLike(e, card)}
-                      aria-label="Save room"
-                      style={{
-                        position: 'absolute',
-                        top: 10,
-                        right: 10,
-                        width: 36,
-                        height: 36,
-                        borderRadius: '50%',
-                        border: 'none',
-                        background: 'rgba(255,255,255,0.94)',
-                        display: 'grid',
-                        placeItems: 'center',
-                        boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-                      }}
-                    >
-                      <Heart
-                        size={17}
-                        fill={card.likedByMe ? '#FF6B5B' : 'none'}
-                        color={card.likedByMe ? '#FF6B5B' : '#2B1B3D'}
-                      />
-                    </button>
-                  </div>
-
-                  {/* Overlapping Host Avatar (bottom-right of photo, matching discover.jpg) */}
-                  <img
-                    src={card.avatarUrl || '/assets/img/avatar-priya.png'}
-                    alt={card.hostName}
-                    title={`${card.hostName}, ${card.hostAge}`}
-                    style={{
-                      position: 'absolute',
-                      bottom: -14,
-                      right: 12,
-                      width: 44,
-                      height: 44,
-                      borderRadius: '50%',
-                      objectFit: 'cover',
-                      border: '3px solid var(--card)',
-                      boxShadow: 'var(--shadow-sm)',
-                    }}
+                topRight={
+                  <HeartPill
+                    liked={Boolean(card.likedByMe)}
+                    onToggle={(e) => toggleLike(e, card)}
                   />
-                </div>
-
-                {/* Card Copy */}
-                <div style={{ paddingTop: 4, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <h3
-                    style={{
-                      fontSize: 18,
-                      fontWeight: 700,
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                    }}
-                  >
-                    {card.title ||
-                      `${card.roomType === 'PRIVATE' ? 'Private' : 'Shared'} room in ${card.localityName}`}
-                  </h3>
-
-                  <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                    {card.localityName}
-                    {card.distanceKm != null ? ` · ${card.distanceKm.toFixed(1)} km` : ''}
-                  </div>
-
-                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--coral)' }}>
-                    {card.roomType === 'PRIVATE' ? 'Private room' : 'Shared room'}
-                    {card.furnishingStatus ? ` · ${card.furnishingStatus.replace('_', ' ')}` : ''}
-                  </div>
-
-                  {card.rentAmount != null && (
-                    <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4 }}>
-                      ₹{card.rentAmount.toLocaleString('en-IN')}{' '}
-                      <span style={{ fontSize: 14, fontWeight: 500, color: 'var(--muted)' }}>
-                        / month
-                      </span>
-                    </div>
-                  )}
-
-                  {card.compatibilityHighlights.length > 0 && (
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
-                      {card.compatibilityHighlights.slice(0, 2).map((h) => (
-                        <span key={h} className="chip" style={{ fontSize: 11 }}>
-                          {h}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </article>
+                }
+              />
             );
           })}
         </div>

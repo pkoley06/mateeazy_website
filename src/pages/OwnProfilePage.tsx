@@ -9,9 +9,11 @@ import {
   LogOut,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { currentRoomIntent, useRoomIntent } from '../context/RoomIntentContext';
 
 export function OwnProfilePage() {
   const { profile, signOut } = useAuth();
+  const { askIntent } = useRoomIntent();
 
   if (!profile) return null;
 
@@ -49,6 +51,39 @@ export function OwnProfilePage() {
           </Link>
         </div>
       </div>
+
+      {/* Housing status: what you are looking for, changeable any time */}
+      <button
+        type="button"
+        className="card"
+        onClick={askIntent}
+        style={{
+          padding: 18,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 12,
+          textAlign: 'left',
+          width: '100%',
+          cursor: 'pointer',
+          color: 'var(--text)',
+        }}
+      >
+        <Home size={20} color="var(--coral)" />
+        <div style={{ flex: 1 }}>
+          <strong style={{ display: 'block' }}>Housing status</strong>
+          <span style={{ fontSize: 13, color: 'var(--muted)' }}>
+            {profile.isRoomSeeker
+              ? profile.roomFinderGoal === 'MATE'
+                ? 'Looking for a flatmate'
+                : 'Actively looking for a room'
+              : 'Not looking right now'}
+            {' · tap to change'}
+          </span>
+        </div>
+        <span className="chip" style={{ fontSize: 11 }}>
+          {{ ROOM: 'Needs a room', MATE: 'Needs a mate', HOST: '', LOOK: 'Not looking' }[currentRoomIntent(profile)]}
+        </span>
+      </button>
 
       {/* Lifestyle Card */}
       <div className="card" style={{ padding: 20 }}>

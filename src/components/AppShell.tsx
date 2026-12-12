@@ -9,6 +9,7 @@ import {
   Moon,
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
+import { RoomIntentProvider } from '../context/RoomIntentContext';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { theme, toggleTheme } = useTheme();
@@ -20,6 +21,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   ];
 
   return (
+    <RoomIntentProvider>
     <div className="app-shell">
       {/* Consumer Top Header (Desktop & Mobile) */}
       <header className="app-topbar">
@@ -93,5 +95,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         })}
       </nav>
     </div>
+    </RoomIntentProvider>
   );
 }

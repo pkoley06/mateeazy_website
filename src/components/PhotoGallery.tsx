@@ -1,19 +1,32 @@
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Play, X } from 'lucide-react';
 
+interface MediaItem {
+  url: string;
+  video: boolean;
+}
+
+/** Photos first, then the room's videos, in one gallery. */
 export function PhotoGallery({
   photos,
+  videos = [],
   alt = 'Photo',
   aspect = '16/10',
 }: {
   photos: string[];
+  videos?: string[];
   alt?: string;
   aspect?: string;
 }) {
   const [index, setIndex] = useState(0);
   const [lightbox, setLightbox] = useState(false);
 
-  if (!photos.length) {
+  const media: MediaItem[] = [
+    ...photos.map((url) => ({ url, video: false })),
+    ...videos.map((url) => ({ url, video: true })),
+  ];
+
+  if (!media.length) {
     return (
       <div
         style={{
@@ -32,8 +45,34 @@ export function PhotoGallery({
     );
   }
 
-  const prev = () => setIndex((i) => (i - 1 + photos.length) % photos.length);
-  const next = () => setIndex((i) => (i + 1) % photos.length);
+  const prev = () => setIndex((i) => (i - 1 + media.length) % media.length);
+  const next = () => setIndex((i) => (i + 1) % media.length);
+  const current = media[index];
+
+  const navButton = (side: 'left' | 'right', label: string, run: () => void) => (
+    <button
+      type="button"
+      onClick={run}
+      aria-label={label}
+      style={{
+        position: 'absolute',
+        [side]: 10,
+        top: '50%',
+        transform: 'translateY(-50%)',
+        width: 36,
+        height: 36,
+        borderRadius: '50%',
+        border: 'none',
+        background: 'rgba(43,27,61,0.65)',
+        color: '#fff',
+        display: 'grid',
+        placeItems: 'center',
+        zIndex: 2,
+      }}
+    >
+      {side === 'left' ? <ChevronLeft size={20} /> : <ChevronRight size={20} />}
+    </button>
+  );
 
   return (
     <>
@@ -47,65 +86,31 @@ export function PhotoGallery({
           background: 'var(--surface-alt)',
         }}
       >
-        <img
-          src={photos[index]}
-          alt={alt}
-          onClick={() => setLightbox(true)}
-          style={{
-            width: '100%',
-            height: '100%',
-            objectFit: 'cover',
-            cursor: 'zoom-in',
-          }}
-        />
-        {photos.length > 1 && (
+        {current.video ? (
+          <video
+            key={current.url}
+            src={current.url}
+            controls
+            playsInline
+            preload="metadata"
+            style={{ width: '100%', height: '100%', objectFit: 'contain', background: '#000' }}
+          />
+        ) : (
+          <img
+            src={current.url}
+            alt={alt}
+            onClick={() => setLightbox(true)}
+            style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'zoom-in' }}
+          />
+        )}
+        {media.length > 1 && (
           <>
-            <button
-              type="button"
-              onClick={prev}
-              aria-label="Previous photo"
-              style={{
-                position: 'absolute',
-                left: 10,
-                top: '50%',
-                transform: 'translateY(-50%)',
-                width: 36,
-                height: 36,
-                borderRadius: '50%',
-                border: 'none',
-                background: 'rgba(43,27,61,0.65)',
-                color: '#fff',
-                display: 'grid',
-                placeItems: 'center',
-              }}
-            >
-              <ChevronLeft size={20} />
-            </button>
-            <button
-              type="button"
-              onClick={next}
-              aria-label="Next photo"
-              style={{
-                position: 'absolute',
-                right: 10,
-                top: '50%',
-                transform: 'translateY(-50%)',
-                width: 36,
-                height: 36,
-                borderRadius: '50%',
-                border: 'none',
-                background: 'rgba(43,27,61,0.65)',
-                color: '#fff',
-                display: 'grid',
-                placeItems: 'center',
-              }}
-            >
-              <ChevronRight size={20} />
-            </button>
+            {navButton('left', 'Previous', prev)}
+            {navButton('right', 'Next', next)}
             <div
               style={{
                 position: 'absolute',
-                bottom: 10,
+                top: 10,
                 right: 12,
                 background: 'rgba(43,27,61,0.7)',
                 color: '#fff',
@@ -113,22 +118,25 @@ export function PhotoGallery({
                 borderRadius: 999,
                 fontSize: 12,
                 fontWeight: 600,
+                pointerEvents: 'none',
               }}
             >
-              {index + 1} / {photos.length}
+              {index + 1} / {media.length}
             </div>
           </>
         )}
       </div>
 
-      {photos.length > 1 && (
+      {media.length > 1 && (
         <div style={{ display: 'flex', gap: 10, marginTop: 10, overflowX: 'auto', paddingBottom: 2 }}>
-          {photos.map((src, i) => (
+          {media.map((m, i) => (
             <button
-              key={`${src}-${i}`}
+              key={`${m.url}-${i}`}
               type="button"
               onClick={() => setIndex(i)}
+              aria-label={m.video ? 'Show video' : 'Show photo'}
               style={{
+                position: 'relative',
                 padding: 0,
                 border: i === index ? '2.5px solid var(--coral)' : '1.5px solid var(--border)',
                 borderRadius: 12,
@@ -139,13 +147,22 @@ export function PhotoGallery({
                 background: 'var(--surface-alt)',
               }}
             >
-              <img src={src} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              {m.video ? (
+                <>
+                  <video src={`${m.url}#t=0.1`} preload="metadata" muted style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  <span style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', background: 'rgba(43,27,61,0.35)', color: '#fff' }}>
+                    <Play size={18} fill="#fff" />
+                  </span>
+                </>
+              ) : (
+                <img src={m.url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              )}
             </button>
           ))}
         </div>
       )}
 
-      {lightbox && (
+      {lightbox && !current.video && (
         <div
           className="modal-backdrop"
           style={{ alignItems: 'center', zIndex: 90 }}
@@ -156,14 +173,9 @@ export function PhotoGallery({
             onClick={(e) => e.stopPropagation()}
           >
             <img
-              src={photos[index]}
+              src={current.url}
               alt={alt}
-              style={{
-                maxWidth: '92vw',
-                maxHeight: '85vh',
-                borderRadius: 16,
-                objectFit: 'contain',
-              }}
+              style={{ maxWidth: '92vw', maxHeight: '85vh', borderRadius: 16, objectFit: 'contain' }}
             />
             <button
               type="button"

@@ -6,6 +6,7 @@ import { useBranding } from '../context/BrandingContext';
 import { useToast } from '../context/ToastContext';
 import { reverseGeocode } from '../utils/googleMaps';
 import type { GenderPreference, RoomFinderGoal } from '../types/api';
+import { SEEKER_GENDERS } from '../utils/roomFit';
 import { MapPreview } from './MapPreview';
 import { PlaceAutocompleteInput } from './PlaceAutocompleteInput';
 
@@ -191,14 +192,7 @@ export function RoomFinderModal({ onClose, onSaved }: RoomFinderModalProps) {
                 Show me rooms / mates for
               </label>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {(
-                  [
-                    ['ALL', 'Open to all genders'],
-                    ['MALE', 'Male'],
-                    ['FEMALE', 'Female'],
-                    ['NON_BINARY', 'Non-binary'],
-                  ] as const
-                ).map(([v, l]) => (
+                {SEEKER_GENDERS.map(([v, l]) => (
                   <button
                     key={v}
                     type="button"

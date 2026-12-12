@@ -8,15 +8,27 @@ export type OccupationCategory =
 export type ListingType = 'HAVE_ROOM' | 'NEED_ROOM';
 export type RoomType = 'PRIVATE' | 'SHARE';
 export type FurnishingStatus = 'FURNISHED' | 'SEMI_FURNISHED' | 'UNFURNISHED';
-export type GenderPreference = 'ALL' | 'MALE' | 'FEMALE' | 'NON_BINARY' | 'OTHER';
+export type GenderPreference =
+  | 'ALL'
+  | 'MALE'
+  | 'FEMALE'
+  | 'NON_BINARY'
+  | 'OTHER'
+  | 'FAMILY';
+export type HostResidency = 'LIVES_HERE' | 'MOVING_OUT' | 'OWNER';
 export type FacilitySharing = 'SHARED' | 'PRIVATE';
 export type RoomFinderGoal = 'ROOM' | 'MATE';
 
-export type SmokingHabit = 'NON_SMOKER' | 'OCCASIONAL' | 'REGULAR';
-export type DietaryPreference = 'VEG' | 'NON_VEG' | 'EGGETARIAN' | 'VEGAN';
+export type SmokingHabit = 'NON_SMOKER' | 'OCCASIONAL_SMOKER' | 'REGULAR_SMOKER';
+export type DietaryPreference =
+  | 'VEGETARIAN'
+  | 'NON_VEGETARIAN'
+  | 'EGGETARIAN'
+  | 'VEGAN'
+  | 'NO_PREFERENCE';
 export type SleepSchedule = 'EARLY_BIRD' | 'NIGHT_OWL' | 'FLEXIBLE';
-export type CleanlinessLevel = 'NEAT_FREAK' | 'MODERATE' | 'RELAXED';
-export type GuestTolerance = 'NO_GUESTS' | 'OCCASIONAL' | 'ANYTIME';
+export type CleanlinessLevel = 'VERY_CLEAN' | 'MODERATE' | 'RELAXED';
+export type GuestTolerance = 'NEVER' | 'OCCASIONAL' | 'FREQUENT';
 
 export interface PrefilledUserData {
   fullName?: string;
@@ -54,6 +66,8 @@ export interface UserProfile {
   isProfileComplete: boolean;
   missingLifestyleFields: string[];
   isRoomSeeker?: boolean;
+  /** True until the person has answered "What brings you here?". */
+  roomFinderUnchosen?: boolean;
   roomFinderGender?: GenderPreference;
   roomFinderGoal?: RoomFinderGoal;
   directFollowEnabled?: boolean;
@@ -83,6 +97,11 @@ export interface DiscoveryCard {
   likedByMe?: boolean | null;
   createdAt?: string | null;
   seekerGoal?: RoomFinderGoal;
+  /** Rooms only; null when the lister never said. */
+  hostResidency?: HostResidency | null;
+  /** False when the lister's habits say nothing: show Home fit, not a match. */
+  matchApplies?: boolean;
+  houseRules?: string[];
 }
 
 export interface DiscoveryFeedResponse {
@@ -112,6 +131,7 @@ export interface ListingDetail {
   postalCode?: string | null;
   description?: string | null;
   photoUrls: string[];
+  videoUrls?: string[];
   moveInDate?: string | null;
   amenities: string[];
   houseRules: string[];
@@ -124,6 +144,10 @@ export interface ListingDetail {
   hostAvatarUrl?: string | null;
   hostOccupationTitle?: string | null;
   createdAt?: string | null;
+  matchPercentage?: number | null;
+  compatibilityHighlights?: string[];
+  hostResidency?: HostResidency | null;
+  matchApplies?: boolean;
 }
 
 export interface OtherUserProfile {

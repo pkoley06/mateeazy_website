@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { userApi } from '../api/endpoints';
 import { useAuth } from '../context/AuthContext';
@@ -9,9 +9,12 @@ export function LifestyleSetupPage() {
   const { profile, refreshProfile } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
+  // Set when this follows "What brings you here?": on to the search area after.
+  const thenSearch = (location.state as { then?: string } | null)?.then === 'search';
 
   const [smokingHabit, setSmokingHabit] = useState(profile?.smokingHabit || 'NON_SMOKER');
-  const [dietaryPreference, setDietaryPreference] = useState(profile?.dietaryPreference || 'VEG');
+  const [dietaryPreference, setDietaryPreference] = useState(profile?.dietaryPreference || 'VEGETARIAN');
   const [sleepSchedule, setSleepSchedule] = useState(profile?.sleepSchedule || 'FLEXIBLE');
   const [cleanlinessLevel, setCleanlinessLevel] = useState(profile?.cleanlinessLevel || 'MODERATE');
   const [guestTolerance, setGuestTolerance] = useState(profile?.guestTolerance || 'OCCASIONAL');
@@ -30,7 +33,11 @@ export function LifestyleSetupPage() {
       });
       await refreshProfile();
       showToast('Lifestyle habits saved!', 'success');
-      navigate('/profile');
+      if (thenSearch) {
+        navigate('/home', { replace: true, state: { openFinder: true } });
+      } else {
+        navigate('/profile');
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Save failed', 'error');
     } finally {
@@ -56,18 +63,19 @@ export function LifestyleSetupPage() {
             <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 6 }}>Smoking</label>
             <select className="input-well" value={smokingHabit} onChange={(e) => setSmokingHabit(e.target.value as never)}>
               <option value="NON_SMOKER">Non-smoker</option>
-              <option value="OCCASIONAL">Occasional</option>
-              <option value="REGULAR">Regular</option>
+              <option value="OCCASIONAL_SMOKER">Occasionally</option>
+              <option value="REGULAR_SMOKER">Regularly</option>
             </select>
           </div>
 
           <div>
             <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 6 }}>Diet</label>
             <select className="input-well" value={dietaryPreference} onChange={(e) => setDietaryPreference(e.target.value as never)}>
-              <option value="VEG">Vegetarian</option>
+              <option value="VEGETARIAN">Vegetarian</option>
               <option value="EGGETARIAN">Eggetarian</option>
-              <option value="NON_VEG">Non-vegetarian</option>
+              <option value="NON_VEGETARIAN">Non-vegetarian</option>
               <option value="VEGAN">Vegan</option>
+              <option value="NO_PREFERENCE">No preference</option>
             </select>
           </div>
 
@@ -83,18 +91,18 @@ export function LifestyleSetupPage() {
           <div>
             <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 6 }}>Cleanliness</label>
             <select className="input-well" value={cleanlinessLevel} onChange={(e) => setCleanlinessLevel(e.target.value as never)}>
-              <option value="NEAT_FREAK">Very tidy</option>
-              <option value="MODERATE">Moderately tidy</option>
-              <option value="RELAXED">Relaxed</option>
+              <option value="VERY_CLEAN">Spotless, please</option>
+              <option value="MODERATE">Tidy &amp; balanced</option>
+              <option value="RELAXED">Relaxed about it</option>
             </select>
           </div>
 
           <div>
             <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 6 }}>Guests</label>
             <select className="input-well" value={guestTolerance} onChange={(e) => setGuestTolerance(e.target.value as never)}>
-              <option value="NO_GUESTS">No guests</option>
-              <option value="OCCASIONAL">Occasional guests</option>
-              <option value="ANYTIME">Anytime</option>
+              <option value="NEVER">Quiet home, please</option>
+              <option value="OCCASIONAL">A few friends, sometimes</option>
+              <option value="FREQUENT">The more, the merrier</option>
             </select>
           </div>
 

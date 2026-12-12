@@ -297,6 +297,16 @@ export const uploadApi = {
     );
     return res.url || '';
   },
+  /** One MP4 of at most 30 seconds and 15 MB; the server checks both. */
+  uploadListingVideo: async (file: File): Promise<string> => {
+    const form = new FormData();
+    form.append('file', file, file.name || 'room.mp4');
+    const res = await apiRequest<{ url?: string }>(
+      '/api/v1/uploads/listing-video',
+      { method: 'POST', body: form }
+    );
+    return res.url || '';
+  },
   uploadListingPhotos: async (files: File[]): Promise<string[]> => {
     const form = new FormData();
     files.forEach((file, idx) => {

@@ -15,12 +15,21 @@ import { trackEvent } from '../config/analytics';
 import { PhotoGallery } from '../components/PhotoGallery';
 import { CommentSection } from '../components/CommentSection';
 import { MapPreview } from '../components/MapPreview';
+import { HomeFitCard } from '../components/HomeFitCard';
+import { ConfirmResidencyCard } from '../components/ConfirmResidencyCard';
+import {
+  GENDER_TAG,
+  HOST_RESIDENCY,
+  listedAgo,
+  listingEditable,
+  roomAdmits,
+} from '../utils/roomFit';
 
 export function RoomDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const location = useLocation();
-  const { userId } = useAuth();
+  const { userId, profile } = useAuth();
   const { showToast } = useToast();
 
   const passedCard = (location.state as { card?: DiscoveryCard } | null)?.card;
@@ -119,6 +128,14 @@ export function RoomDetailPage() {
   }
 
   const isOwn = listing.hostUserId === userId;
+  // No match % unless the lister lives there: otherwise it is Home fit.
+  const matchApplies = listing.matchApplies ?? true;
+  const matchPercentage = matchApplies
+    ? listing.matchPercentage ?? passedCard?.matchPercentage ?? null
+    : null;
+  const residency = listing.hostResidency ? HOST_RESIDENCY[listing.hostResidency] : null;
+  const notForYou = !isOwn && !roomAdmits(listing.genderPreference, profile);
+  const posted = listedAgo(listing.createdAt ?? passedCard?.createdAt);
 
   return (
     <div style={{ maxWidth: 780, margin: '0 auto' }}>
@@ -165,15 +182,20 @@ export function RoomDetailPage() {
       {/* Photos */}
       <PhotoGallery
         photos={listing.photoUrls}
+        videos={listing.videoUrls ?? []}
         alt={listing.title || 'Room photo'}
       />
 
+      {isOwn && !listing.hostResidency && (
+        <ConfirmResidencyCard listingId={listing.id} onSaved={(l) => setListing(l)} />
+      )}
+
       {/* Main Details Card (matching room.jpg) */}
       <div className="card" style={{ padding: 24, marginTop: 16 }}>
-        {passedCard?.matchPercentage != null && (
+        {!isOwn && matchApplies && matchPercentage != null && (
           <div style={{ marginBottom: 12 }}>
             <span className="chip gold" style={{ fontSize: 13, fontWeight: 700, padding: '7px 14px' }}>
-              ✨ {Math.round(passedCard.matchPercentage)}% match · feels like a fit
+              ✨ {Math.round(matchPercentage)}% match · feels like a fit
             </span>
           </div>
         )}
@@ -184,11 +206,31 @@ export function RoomDetailPage() {
         </h1>
 
         <p style={{ margin: '0 0 18px', fontSize: 14, color: 'var(--muted)' }}>
-          {listing.roomType === 'PRIVATE' ? 'Private room in a shared home' : 'Shared room'}
+          {listing.roomType === 'PRIVATE'
+            ? matchApplies
+              ? 'Private room in a shared home'
+              : 'Private room'
+            : 'Shared room'}
           {listing.kitchenType ? ` · ${listing.kitchenType === 'PRIVATE' ? 'Private' : 'Shared'} kitchen` : ''}
           {listing.washroomType ? ` · ${listing.washroomType === 'PRIVATE' ? 'Private' : 'Shared'} washroom` : ''}
           {` · ${listing.localityName}, ${listing.city}`}
         </p>
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 18 }}>
+          <span
+            className="chip"
+            style={
+              notForYou
+                ? { border: '1px solid var(--coral)', background: 'rgba(255,107,91,0.14)' }
+                : undefined
+            }
+          >
+            {GENDER_TAG[listing.genderPreference]}
+            {notForYou ? ' · not open to you' : ''}
+          </span>
+          {!matchApplies && residency && <span className="chip gold">{residency.roomTag}</span>}
+          {posted && <span className="chip">{posted}</span>}
+        </div>
 
         {/* Side-by-side Rent & Availability Tiles (matching room.jpg) */}
         <div
@@ -229,10 +271,7 @@ export function RoomDetailPage() {
                 : 'Available now'}
             </div>
             <div style={{ fontSize: 13, opacity: 0.78, marginTop: 2 }}>
-              {listing.furnishingStatus.replace('_', ' ')} ·{' '}
-              {listing.genderPreference === 'ALL'
-                ? 'Open to all genders'
-                : `${listing.genderPreference} only`}
+              {listing.furnishingStatus.replace('_', ' ')}
             </div>
           </div>
         </div>
@@ -257,6 +296,12 @@ export function RoomDetailPage() {
                 </span>
               ))}
             </div>
+          </div>
+        )}
+
+        {!isOwn && !matchApplies && (
+          <div style={{ marginTop: 18 }}>
+            <HomeFitCard houseRules={listing.houseRules} />
           </div>
         )}
 
@@ -326,9 +371,13 @@ export function RoomDetailPage() {
         </Link>
 
         {isOwn ? (
-          <Link to={`/listings/${listing.id}/edit`} className="btn-secondary">
-            Edit listing
-          </Link>
+          listingEditable(listing.createdAt) ? (
+            <Link to={`/listings/${listing.id}/edit`} className="btn-secondary">
+              Edit listing
+            </Link>
+          ) : (
+            <span style={{ fontSize: 12, color: 'var(--muted)' }}>Rooms can be edited for 24 hours after posting</span>
+          )
         ) : (
           <Link to={`/users/${listing.hostUserId}`} className="btn-secondary">
             View profile

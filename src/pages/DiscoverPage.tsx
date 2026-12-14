@@ -64,7 +64,7 @@ export function DiscoverPage() {
   );
 
   const [filters, setFilters] = useState<DiscoveryParams>({
-    radiusKm: 30,
+    radiusKm: 50,
     sortBy: 'DISTANCE',
   });
 
@@ -283,7 +283,7 @@ export function DiscoverPage() {
         <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--muted)' }}>
           {loading || !geoReady
             ? 'Finding matches...'
-            : `${visibleCards.length} nearby · ${filters.radiusKm ?? 30} km`}
+            : `${visibleCards.length} nearby · ${filters.radiusKm ?? 50} km`}
         </span>
       </div>
 

@@ -60,13 +60,13 @@ export function FilterModal({ initial, onApply, onClose }: FilterModalProps) {
 
           <div>
             <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 8 }}>
-              Search radius: {filters.radiusKm ?? 15} km
+              Search radius: {filters.radiusKm ?? 50} km
             </label>
             <input
               type="range"
               min={2}
               max={50}
-              value={filters.radiusKm ?? 15}
+              value={filters.radiusKm ?? 50}
               onChange={(e) =>
                 setFilters((f) => ({ ...f, radiusKm: Number(e.target.value) }))
               }
@@ -146,7 +146,7 @@ export function FilterModal({ initial, onApply, onClose }: FilterModalProps) {
               className="btn-secondary"
               style={{ flex: 1 }}
               onClick={() => {
-                onApply({ radiusKm: 15, sortBy: 'DISTANCE' });
+                onApply({ radiusKm: 50, sortBy: 'DISTANCE' });
                 onClose();
               }}
             >

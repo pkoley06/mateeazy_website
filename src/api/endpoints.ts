@@ -3,7 +3,12 @@ import type {
   AppNotification,
   AuthSession,
   BrandingConfig,
+  ChatGifPage,
+  ChatMediaQuota,
   ChatMessage,
+  ChatMessagePage,
+  ChatMessageType,
+  ChatPresence,
   CommentItem,
   CommunityPost,
   Conversation,
@@ -237,41 +242,87 @@ export const communityApi = {
 };
 
 export const chatApi = {
+  /** hideEmpty leaves out chats nobody has written in yet, like the app. */
   getConversations: () =>
-    apiRequest<Conversation[]>('/api/v1/chat/conversations'),
+    apiRequest<Conversation[]>('/api/v1/chat/conversations?hideEmpty=true'),
   getConversation: (id: string) =>
     apiRequest<Conversation>(`/api/v1/chat/conversations/${id}`),
-  startOrGetConversation: (recipientId: string, listingId?: string) =>
+  deleteConversation: (id: string) =>
+    apiRequest<void>(`/api/v1/chat/conversations/${id}`, { method: 'DELETE' }),
+  startOrGetConversation: (otherUserId: string, listingId?: string) =>
     apiRequest<Conversation>('/api/v1/chat/conversations', {
       method: 'POST',
-      body: JSON.stringify({ recipientId, listingId }),
+      body: JSON.stringify({ otherUserId, listingId }),
     }),
   acceptConversation: (id: string) =>
     apiRequest<Conversation>(`/api/v1/chat/conversations/${id}/accept`, {
       method: 'POST',
     }),
   rejectConversation: (id: string) =>
-    apiRequest<void>(`/api/v1/chat/conversations/${id}/reject`, {
+    apiRequest<Conversation>(`/api/v1/chat/conversations/${id}/reject`, {
       method: 'POST',
     }),
-  getMessages: (id: string, page = 0, size = 40) =>
-    apiRequest<{ content: ChatMessage[]; last: boolean } | ChatMessage[]>(
+  /** Newest first; page 0 is the latest. */
+  getMessages: (id: string, page = 0, size = 30) =>
+    apiRequest<ChatMessagePage>(
       `/api/v1/chat/conversations/${id}/messages?page=${page}&size=${size}`
     ),
   sendMessage: (
     id: string,
-    content: string,
-    messageType: 'TEXT' | 'IMAGE' | 'GIF' = 'TEXT',
-    attachmentUrls?: string[]
+    payload: {
+      content: string;
+      messageType?: ChatMessageType;
+      attachmentUrls?: string[];
+      replyToMessageId?: string | null;
+      durationMs?: number;
+      waveform?: string;
+    }
   ) =>
     apiRequest<ChatMessage>(`/api/v1/chat/conversations/${id}/messages`, {
       method: 'POST',
-      body: JSON.stringify({ content, messageType, attachmentUrls }),
+      body: JSON.stringify({
+        messageType: 'TEXT',
+        attachmentUrls: [],
+        ...payload,
+        replyToMessageId: payload.replyToMessageId || undefined,
+      }),
     }),
-  markRead: (id: string) =>
+  editMessage: (messageId: string, content: string) =>
+    apiRequest<ChatMessage>(`/api/v1/chat/messages/${messageId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ content }),
+    }),
+  deleteMessage: (messageId: string) =>
+    apiRequest<ChatMessage>(`/api/v1/chat/messages/${messageId}`, {
+      method: 'DELETE',
+    }),
+  toggleReaction: (messageId: string, emoji: string) =>
+    apiRequest<ChatMessage>(`/api/v1/chat/messages/${messageId}/reactions`, {
+      method: 'POST',
+      body: JSON.stringify({ emoji }),
+    }),
+  markRead: (id: string, lastReadMessageId?: string) =>
     apiRequest<void>(`/api/v1/chat/conversations/${id}/read`, {
       method: 'PATCH',
+      body: JSON.stringify({ lastReadMessageId: lastReadMessageId ?? null }),
     }),
+  mediaQuota: () => apiRequest<ChatMediaQuota>('/api/v1/chat/media-quota'),
+  presence: (userId: string) =>
+    apiRequest<ChatPresence>(`/api/v1/users/${userId}/presence`),
+  gifsEnabled: async (): Promise<boolean> => {
+    try {
+      const res = await apiRequest<{ enabled?: boolean }>('/api/v1/gifs/status');
+      return res.enabled === true;
+    } catch {
+      return false;
+    }
+  },
+  searchGifs: (query: string, pos?: string | null, limit = 24) => {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (query.trim()) qs.set('q', query.trim());
+    if (pos) qs.set('pos', pos);
+    return apiRequest<ChatGifPage>(`/api/v1/gifs/search?${qs.toString()}`);
+  },
 };
 
 export const notificationsApi = {
@@ -303,6 +354,28 @@ export const uploadApi = {
     form.append('file', file, file.name || 'room.mp4');
     const res = await apiRequest<{ url?: string }>(
       '/api/v1/uploads/listing-video',
+      { method: 'POST', body: form }
+    );
+    return res.url || '';
+  },
+  /** Chat photos (at most five; the day's allowance is enforced, 429 when used up). */
+  uploadChatImages: async (files: File[]): Promise<string[]> => {
+    const form = new FormData();
+    files.forEach((file, idx) => {
+      form.append('files', file, file.name || `photo_${idx}.jpg`);
+    });
+    const res = await apiRequest<{ urls?: string[] }>(
+      '/api/v1/uploads/chat-images',
+      { method: 'POST', body: form }
+    );
+    return res.urls || [];
+  },
+  /** A recorded voice message; the server stores it as sent. */
+  uploadChatAudio: async (blob: Blob, filename: string): Promise<string> => {
+    const form = new FormData();
+    form.append('file', blob, filename);
+    const res = await apiRequest<{ url?: string }>(
+      '/api/v1/uploads/chat-audio',
       { method: 'POST', body: form }
     );
     return res.url || '';

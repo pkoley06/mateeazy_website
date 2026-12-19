@@ -1,14 +1,21 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, MapPin } from 'lucide-react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, MapPin, MessageCircle } from 'lucide-react';
 import { userApi } from '../api/endpoints';
 import type { OtherUserProfile } from '../types/api';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
+import { useStartChat } from '../utils/useStartChat';
+import { Avatar } from '../components/Avatar';
 
 export function OtherProfilePage() {
   const { userId: targetId } = useParams<{ userId: string }>();
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const { userId: myId } = useAuth();
+  const { start: startChat, starting } = useStartChat();
+  // Opened from a chat, the way back is the chat, so no second Message button.
+  const fromChat = useSearchParams()[0].get('from') === 'chat';
 
   const [user, setUser] = useState<OtherUserProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -45,9 +52,7 @@ export function OtherProfilePage() {
 
       <div className="card" style={{ padding: 24, marginBottom: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-          <img
-            src={user.avatarUrl || '/assets/img/avatar-priya.png'}
-            alt={user.fullName}
+          <Avatar src={user.avatarUrl} name={user.fullName}
             style={{ width: 76, height: 76, borderRadius: '50%', objectFit: 'cover' }}
           />
           <div style={{ flex: 1 }}>
@@ -64,6 +69,12 @@ export function OtherProfilePage() {
               </div>
             )}
           </div>
+          {myId && myId !== targetId && !fromChat && (
+            <button type="button" className="btn-primary" disabled={starting} onClick={() => void startChat(targetId!)}>
+              <MessageCircle size={16} />
+              <span>Message</span>
+            </button>
+          )}
         </div>
 
         {user.bio && <p style={{ marginTop: 16, fontSize: 14 }}>{user.bio}</p>}

@@ -1,5 +1,7 @@
-import { useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, Share2, Users } from 'lucide-react';
+import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { ChevronLeft, ChevronRight, Heart, MessageCircle, Share2, Users } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { listingApi } from '../api/endpoints';
 import type { DiscoveryCard } from '../types/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -10,6 +12,7 @@ import {
   listedAgo,
   rulesClash,
 } from '../utils/roomFit';
+import { Avatar } from './Avatar';
 
 const PLUM_PILL: CSSProperties = {
   background: 'rgba(43,27,61,0.72)',
@@ -28,14 +31,17 @@ export function RoomCard({
   card,
   onClick,
   topRight,
+  onLikeChange,
   statusChip,
   showDistance = true,
   showHost = true,
 }: {
   card: DiscoveryCard;
   onClick: () => void;
-  /** The like heart on Discover; the manage menu on My rooms. */
-  topRight: ReactNode;
+  /** Top-right of the photo: the owner's manage menu on My rooms. Nothing otherwise. */
+  topRight?: ReactNode;
+  /** Told after the viewer likes or un-likes, so a list can follow (Liked rooms drops it). */
+  onLikeChange?: (liked: boolean) => void;
   /** First in the photo's top-left row, e.g. "Hidden". */
   statusChip?: ReactNode;
   /** False outside Discover, where "0.0 km" would mean nothing. */
@@ -45,6 +51,38 @@ export function RoomCard({
 }) {
   const { profile } = useAuth();
   const { showToast } = useToast();
+  const navigate = useNavigate();
+
+  // Like and comment totals shown under the card; likes are optimistic.
+  const [liked, setLiked] = useState(card.likedByMe ?? false);
+  const [likes, setLikes] = useState(card.likesCount ?? 0);
+  useEffect(() => {
+    setLiked(card.likedByMe ?? false);
+    setLikes(card.likesCount ?? 0);
+  }, [card.listingId, card.likedByMe, card.likesCount]);
+
+  const toggleLike = async (e: MouseEvent) => {
+    e.stopPropagation();
+    if (!card.listingId) return;
+    const next = !liked;
+    setLiked(next);
+    setLikes((n) => Math.max(0, n + (next ? 1 : -1)));
+    try {
+      const res = await listingApi.toggleLike(card.listingId);
+      if (typeof res?.likesCount === 'number') setLikes(res.likesCount);
+      onLikeChange?.(next);
+    } catch {
+      setLiked(!next);
+      setLikes((n) => Math.max(0, n + (next ? -1 : 1)));
+      showToast('Could not update your like. Try again.', 'error');
+    }
+  };
+
+  const openComments = (e: MouseEvent) => {
+    e.stopPropagation();
+    if (!card.listingId) return;
+    navigate(`/discover/room/${card.listingId}#comments`, { state: { card } });
+  };
   const photos = card.photoUrls.length
     ? card.photoUrls
     : ['/assets/img/room-balcony.jpg'];
@@ -147,7 +185,7 @@ export function RoomCard({
             ) : null}
           </div>
 
-          <div style={{ position: 'absolute', top: 10, right: 10 }}>{topRight}</div>
+          {topRight && <div style={{ position: 'absolute', top: 10, right: 10 }}>{topRight}</div>}
 
           {/* Bottom-left: who the room is for */}
           <div style={{ position: 'absolute', left: 10, bottom: photos.length > 1 ? 24 : 10 }}>
@@ -159,9 +197,7 @@ export function RoomCard({
         </div>
 
         {showHost && (
-          <img
-            src={card.avatarUrl || '/assets/img/avatar-priya.png'}
-            alt={card.hostName}
+          <Avatar src={card.avatarUrl} name={card.hostName}
             title={card.hostAge ? `${card.hostName}, ${card.hostAge}` : card.hostName}
             style={{
               position: 'absolute',
@@ -208,34 +244,60 @@ export function RoomCard({
             .join(' · ')}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, marginTop: 6 }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            {card.rentAmount != null && (
-              <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--coral)' }}>
-                ₹{card.rentAmount.toLocaleString('en-IN')}
-                <span style={{ fontSize: 14, fontWeight: 600 }}> / month</span>
-              </div>
-            )}
-            {ago && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>{ago}</div>}
-            {card.compatibilityHighlights.length > 0 && (
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-                {card.compatibilityHighlights.slice(0, 2).map((h) => (
-                  <span key={h} className="chip" style={{ fontSize: 11 }}>{h}</span>
-                ))}
-              </div>
-            )}
-            {clashes > 0 && (
-              <div style={{ marginTop: 8 }}>
-                <span className="chip coral" style={{ fontSize: 11 }}>{rulesClash(clashes)}</span>
-              </div>
-            )}
-          </div>
+        <div style={{ marginTop: 6 }}>
+          {card.rentAmount != null && (
+            <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--coral)' }}>
+              ₹{card.rentAmount.toLocaleString('en-IN')}
+              <span style={{ fontSize: 14, fontWeight: 600 }}> / month</span>
+            </div>
+          )}
+          {ago && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>{ago}</div>}
+          {card.compatibilityHighlights.length > 0 && (
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+              {card.compatibilityHighlights.slice(0, 2).map((h) => (
+                <span key={h} className="chip" style={{ fontSize: 11 }}>{h}</span>
+              ))}
+            </div>
+          )}
+          {clashes > 0 && (
+            <div style={{ marginTop: 8 }}>
+              <span className="chip coral" style={{ fontSize: 11 }}>{rulesClash(clashes)}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Like and comment with their totals; share stays in the corner. */}
+        <div className="room-engage" style={{ marginTop: 4 }}>
+          {card.listingId && (
+            <>
+              <button
+                type="button"
+                className={`room-engage-btn${liked ? ' liked' : ''}`}
+                aria-label={liked ? 'Unlike this room' : 'Like this room'}
+                aria-pressed={liked}
+                onClick={toggleLike}
+              >
+                <Heart size={18} fill={liked ? 'currentColor' : 'none'} />
+                <span>{likes}</span>
+              </button>
+              <button
+                type="button"
+                className="room-engage-btn"
+                aria-label="Comments"
+                onClick={openComments}
+              >
+                <MessageCircle size={18} />
+                <span>{card.commentsCount ?? 0}</span>
+              </button>
+            </>
+          )}
           <button
             type="button"
+            className="room-engage-btn"
             aria-label="Share room"
             title="Share room"
             onClick={share}
-            style={{ border: 'none', background: 'transparent', color: 'var(--muted)', padding: 8, cursor: 'pointer' }}
+            style={{ marginLeft: 'auto' }}
           >
             <Share2 size={18} />
           </button>
@@ -261,36 +323,4 @@ function arrow(side: 'left' | 'right'): CSSProperties {
     placeItems: 'center',
     cursor: 'pointer',
   };
-}
-
-/** The round white heart on a photo, filled coral when liked. */
-export function HeartPill({
-  liked,
-  onToggle,
-}: {
-  liked: boolean;
-  onToggle: (e: MouseEvent) => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-label={liked ? 'Remove from saved rooms' : 'Save room'}
-      style={{
-        width: 36,
-        height: 36,
-        borderRadius: '50%',
-        border: 'none',
-        background: 'rgba(255,255,255,0.94)',
-        display: 'grid',
-        placeItems: 'center',
-        boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-        cursor: 'pointer',
-      }}
-    >
-      <svg width="17" height="17" viewBox="0 0 24 24" fill={liked ? '#FF6B5B' : 'none'} stroke={liked ? '#FF6B5B' : '#2B1B3D'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-      </svg>
-    </button>
-  );
 }

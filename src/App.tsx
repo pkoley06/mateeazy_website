@@ -14,6 +14,7 @@ import { AuthProvider, parseSharedPath, useAuth } from './context/AuthContext';
 import { trackPageView } from './config/analytics';
 import { LoadingScreen } from './components/LoadingScreen';
 import { AppShell } from './components/AppShell';
+import { ChatSocketProvider } from './context/ChatSocketContext';
 import { LandingPage } from './pages/LandingPage';
 import { WelcomePage } from './pages/WelcomePage';
 import { PhoneLoginPage } from './pages/PhoneLoginPage';
@@ -133,6 +134,7 @@ export function App() {
       <ToastProvider>
         <BrandingProvider>
           <AuthProvider>
+            <ChatSocketProvider>
             <BrowserRouter>
               <AnalyticsTracker />
               <Routes>
@@ -310,6 +312,7 @@ export function App() {
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </BrowserRouter>
+            </ChatSocketProvider>
           </AuthProvider>
         </BrandingProvider>
       </ToastProvider>

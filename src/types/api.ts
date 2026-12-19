@@ -358,8 +358,8 @@ export interface AppNotification {
   type: string;
   title: string;
   body: string;
-  isRead: boolean;
+  read: boolean;
   createdAt: string;
-  referenceId?: string | null;
-  actorAvatarUrl?: string | null;
+  /** Mirrors the push payload: route, listingId, postId, likerUserId... */
+  data?: Record<string, string> | null;
 }

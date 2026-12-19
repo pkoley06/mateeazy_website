@@ -1,6 +1,8 @@
 export const ENV = {
   apiBaseUrl:
     import.meta.env.VITE_API_BASE_URL || 'https://api.mateeazy.in',
+  /** Web Push certificate key (Firebase console > Cloud Messaging). Empty hides browser notifications. */
+  vapidKey: import.meta.env.VITE_FIREBASE_VAPID_KEY || '',
   googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '',
   playStoreUrl:
     'https://play.google.com/store/apps/details?id=com.mateeazy.app',

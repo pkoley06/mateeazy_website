@@ -175,6 +175,7 @@ export function ChatThreadPage() {
         if (event.typing) typingExpiry.current = window.setTimeout(() => setPartnerTyping(false), 6000);
         return;
       }
+      if (event.kind === 'notification') return;
       if (event.conversationId !== conversationId) return;
 
       if (event.kind === 'message') {

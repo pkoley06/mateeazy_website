@@ -8,11 +8,13 @@ import React, {
   useState,
 } from 'react';
 import { Client } from '@stomp/stompjs';
-import { chatApi } from '../api/endpoints';
+import { chatApi, notificationsApi } from '../api/endpoints';
 import { getStoredToken } from '../api/client';
 import { ENV } from '../config/env';
 import type { ChatMessage, ConversationRequestStatus, MessageReaction } from '../types/api';
 import { useAuth } from './AuthContext';
+import { useToast } from './ToastContext';
+import { syncWebPush } from '../config/webPush';
 
 /** What the per-user chat queues deliver, normalised into one stream. */
 export type ChatEvent =
@@ -40,7 +42,9 @@ export type ChatEvent =
       requestStatus: ConversationRequestStatus;
       initiatorUserId?: string | null;
     }
-  | { kind: 'typing'; conversationId: string; userId: string; typing: boolean };
+  | { kind: 'typing'; conversationId: string; userId: string; typing: boolean }
+  /** A push-style notification (comment, like, match...) arriving live. */
+  | { kind: 'notification'; payload: Record<string, string> };
 
 type Listener = (event: ChatEvent) => void;
 
@@ -49,6 +53,9 @@ interface ChatSocketValue {
   /** Unread messages across every conversation, for the nav badge. */
   unreadTotal: number;
   refreshUnread: () => void;
+  /** Unread notifications (the bell), not chats. */
+  notificationUnread: number;
+  refreshNotificationUnread: () => void;
   subscribe: (listener: Listener) => () => void;
   /** Tell the other person you are (or stopped) typing. Nothing is stored. */
   sendTyping: (conversationId: string, typing: boolean) => void;
@@ -65,7 +72,10 @@ const ChatSocketContext = createContext<ChatSocketValue | null>(null);
 export function ChatSocketProvider({ children }: { children: React.ReactNode }) {
   const { status, userId } = useAuth();
   const [connected, setConnected] = useState(false);
+  const { showToast } = useToast();
   const [unreadTotal, setUnreadTotal] = useState(0);
+  const [notificationUnread, setNotificationUnread] = useState(0);
+  const notifTimer = useRef<number | null>(null);
   const listeners = useRef(new Set<Listener>());
   const clientRef = useRef<Client | null>(null);
   const unreadTimer = useRef<number | null>(null);
@@ -81,6 +91,16 @@ export function ChatSocketProvider({ children }: { children: React.ReactNode }) 
             list.reduce((sum, c) => sum + (c.requestStatus === 'REJECTED' ? 0 : c.unreadCount || 0), 0)
           )
         )
+        .catch(() => {});
+    }, 250);
+  }, []);
+
+  const refreshNotificationUnread = useCallback(() => {
+    if (notifTimer.current) window.clearTimeout(notifTimer.current);
+    notifTimer.current = window.setTimeout(() => {
+      notificationsApi
+        .unreadCount()
+        .then((r) => setNotificationUnread(r.count || 0))
         .catch(() => {});
     }, 250);
   }, []);
@@ -101,6 +121,8 @@ export function ChatSocketProvider({ children }: { children: React.ReactNode }) 
     if (!token) return;
 
     refreshUnread();
+    refreshNotificationUnread();
+    void syncWebPush();
 
     const client = new Client({
       brokerURL: ENV.apiBaseUrl.replace(/^http/, 'ws') + '/ws-comments/websocket',
@@ -147,6 +169,17 @@ export function ChatSocketProvider({ children }: { children: React.ReactNode }) 
             });
           }
         });
+        client.subscribe('/user/queue/notifications', (frame) => {
+          const payload = safeParse<Record<string, string>>(frame.body);
+          if (!payload) return;
+          // Chats have their own badge and screen; everything else lights the bell.
+          if (payload.type === 'CHAT_MESSAGE' || payload.type === 'CHAT_MESSAGE_REACTION') return;
+          emit({ kind: 'notification', payload });
+          refreshNotificationUnread();
+          if (window.location.pathname !== '/notifications' && (payload.title || payload.body)) {
+            showToast([payload.title, payload.body].filter(Boolean).join(': '), 'info');
+          }
+        });
         client.subscribe('/user/queue/typing', (frame) => {
           const p = safeParse<{ conversationId: string; userId: string; typing: boolean }>(frame.body);
           if (p?.conversationId) {
@@ -165,8 +198,9 @@ export function ChatSocketProvider({ children }: { children: React.ReactNode }) 
       setConnected(false);
       void client.deactivate();
       if (unreadTimer.current) window.clearTimeout(unreadTimer.current);
+      if (notifTimer.current) window.clearTimeout(notifTimer.current);
     };
-  }, [status, userId, emit, refreshUnread]);
+  }, [status, userId, emit, refreshUnread, refreshNotificationUnread, showToast]);
 
   const subscribe = useCallback((listener: Listener) => {
     listeners.current.add(listener);
@@ -185,8 +219,8 @@ export function ChatSocketProvider({ children }: { children: React.ReactNode }) 
   }, []);
 
   const value = useMemo(
-    () => ({ connected, unreadTotal, refreshUnread, subscribe, sendTyping }),
-    [connected, unreadTotal, refreshUnread, subscribe, sendTyping]
+    () => ({ connected, unreadTotal, refreshUnread, notificationUnread, refreshNotificationUnread, subscribe, sendTyping }),
+    [connected, unreadTotal, refreshUnread, notificationUnread, refreshNotificationUnread, subscribe, sendTyping]
   );
 
   return <ChatSocketContext.Provider value={value}>{children}</ChatSocketContext.Provider>;

@@ -12,6 +12,7 @@ const entries = [
   '.well-known',
   'assets',
   'favicon.svg',
+  'firebase-messaging-sw.js',
   'robots.txt',
   'sitemap.xml',
 ];

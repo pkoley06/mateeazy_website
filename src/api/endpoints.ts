@@ -90,6 +90,14 @@ export const userApi = {
           : {}),
       }),
     }),
+  /** The browser's push token, kept apart from the phone's. */
+  registerWebPushToken: (fcmToken: string) =>
+    apiRequest<unknown>('/api/v1/users/me/web-fcm-token', {
+      method: 'POST',
+      body: JSON.stringify({ fcmToken }),
+    }),
+  clearWebPushToken: () =>
+    apiRequest<void>('/api/v1/users/me/web-fcm-token', { method: 'DELETE' }),
   getOtherUser: (id: string) =>
     apiRequest<OtherUserProfile>(`/api/v1/users/${id}`),
   cancelDeletion: () =>

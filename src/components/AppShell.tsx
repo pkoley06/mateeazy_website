@@ -2,6 +2,7 @@ import React from 'react';
 import { NavLink, Link } from 'react-router-dom';
 import {
   Compass,
+  Bell,
   MessageCircle,
   User,
   Settings,
@@ -15,7 +16,7 @@ import { useChatSocket } from '../context/ChatSocketContext';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { theme, toggleTheme } = useTheme();
-  const { unreadTotal } = useChatSocket();
+  const { unreadTotal, notificationUnread } = useChatSocket();
 
   const navItems = [
     { to: '/home', label: 'Discover', icon: Compass },
@@ -66,6 +67,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
             </button>
+            <Link
+              to="/notifications"
+              className="icon-circle-btn"
+              aria-label={notificationUnread > 0 ? `Notifications, ${notificationUnread} unread` : 'Notifications'}
+              title="Notifications"
+              style={{ position: 'relative' }}
+            >
+              <Bell size={17} />
+              {notificationUnread > 0 && <NavBadge count={notificationUnread} floating />}
+            </Link>
             <Link
               to="/listings/new"
               className="btn-primary"

@@ -14,6 +14,7 @@ import {
   setUnauthorizedHandler,
 } from '../api/client';
 import { authApi, userApi } from '../api/endpoints';
+import { releaseWebPushOnSignOut } from '../config/webPush';
 import type { AuthSession, PrefilledUserData, UserProfile } from '../types/api';
 
 export type AuthStatus =
@@ -100,6 +101,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [pendingShared, setPendingShared]);
 
   const signOut = useCallback(async () => {
+    // Needs the token still, so before it is cleared.
+    await releaseWebPushOnSignOut();
     clearStoredAuth();
     setUserId(null);
     setProfile(null);

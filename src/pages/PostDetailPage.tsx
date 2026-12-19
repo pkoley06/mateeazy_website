@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { PhotoGallery } from '../components/PhotoGallery';
 import { CommentSection } from '../components/CommentSection';
+import { Avatar } from '../components/Avatar';
 
 export function PostDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -144,9 +145,7 @@ export function PostDetailPage() {
       <article className="card" style={{ padding: 22 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
           <Link to={`/users/${post.authorId}`} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <img
-              src={post.authorAvatarUrl || '/assets/img/avatar-priya.png'}
-              alt={post.authorName}
+            <Avatar src={post.authorAvatarUrl} name={post.authorName}
               style={{ width: 44, height: 44, borderRadius: '50%', objectFit: 'cover' }}
             />
             <div>

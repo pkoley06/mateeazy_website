@@ -4,6 +4,7 @@ import { Heart, MessageSquare, Share2, Plus, MapPin } from 'lucide-react';
 import { communityApi } from '../api/endpoints';
 import type { CommunityPost, CommunityPostCategory } from '../types/api';
 import { useToast } from '../context/ToastContext';
+import { Avatar } from '../components/Avatar';
 
 const CATEGORIES: { value: CommunityPostCategory; label: string }[] = [
   { value: 'ALL', label: 'All' },
@@ -152,9 +153,7 @@ export function CommunityFeedPage() {
                   onClick={(e) => e.stopPropagation()}
                   style={{ display: 'flex', alignItems: 'center', gap: 10 }}
                 >
-                  <img
-                    src={post.authorAvatarUrl || '/assets/img/avatar-priya.png'}
-                    alt={post.authorName}
+                  <Avatar src={post.authorAvatarUrl} name={post.authorName}
                     style={{ width: 38, height: 38, borderRadius: '50%', objectFit: 'cover' }}
                   />
                   <div>

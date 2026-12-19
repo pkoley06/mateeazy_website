@@ -3,6 +3,7 @@ import { Heart, Trash2, CornerDownRight, Send } from 'lucide-react';
 import type { CommentItem } from '../types/api';
 import { useAuth } from '../context/AuthContext';
 import { Link } from 'react-router-dom';
+import { Avatar } from './Avatar';
 
 interface CommentSectionProps {
   comments: CommentItem[];
@@ -47,9 +48,7 @@ export function CommentSection({
     >
       <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
         <Link to={`/users/${c.authorId}`}>
-          <img
-            src={c.authorAvatarUrl || '/assets/img/avatar-priya.png'}
-            alt={c.authorName}
+          <Avatar src={c.authorAvatarUrl} name={c.authorName}
             style={{
               width: 34,
               height: 34,

@@ -5,6 +5,7 @@ import { uploadApi, userApi } from '../api/endpoints';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import type { Gender, OccupationCategory } from '../types/api';
+import { Avatar } from '../components/Avatar';
 
 export function EditProfilePage() {
   const { profile, refreshProfile } = useAuth();
@@ -78,9 +79,7 @@ export function EditProfilePage() {
 
         <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            <img
-              src={avatarUrl || '/assets/img/avatar-priya.png'}
-              alt={fullName}
+            <Avatar src={avatarUrl} name={fullName}
               style={{ width: 68, height: 68, borderRadius: '50%', objectFit: 'cover' }}
             />
             <label className="btn-secondary" style={{ cursor: 'pointer', padding: '8px 14px' }}>

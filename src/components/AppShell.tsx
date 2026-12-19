@@ -2,6 +2,7 @@ import React from 'react';
 import { NavLink, Link } from 'react-router-dom';
 import {
   Compass,
+  MessageCircle,
   User,
   Settings,
   Plus,
@@ -10,12 +11,15 @@ import {
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { RoomIntentProvider } from '../context/RoomIntentContext';
+import { useChatSocket } from '../context/ChatSocketContext';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { theme, toggleTheme } = useTheme();
+  const { unreadTotal } = useChatSocket();
 
   const navItems = [
     { to: '/home', label: 'Discover', icon: Compass },
+    { to: '/chat', label: 'Messages', icon: MessageCircle },
     { to: '/profile', label: 'Profile', icon: User },
     { to: '/settings', label: 'Settings', icon: Settings },
   ];
@@ -46,6 +50,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 >
                   <Icon size={16} />
                   <span>{item.label}</span>
+                  {item.to === '/chat' && unreadTotal > 0 && <NavBadge count={unreadTotal} />}
                 </NavLink>
               );
             })}
@@ -88,7 +93,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 `bottom-nav-item ${isActive ? 'active' : ''}`
               }
             >
-              <Icon size={20} />
+              <span style={{ position: 'relative', display: 'inline-flex' }}>
+                <Icon size={20} />
+                {item.to === '/chat' && unreadTotal > 0 && <NavBadge count={unreadTotal} floating />}
+              </span>
               <span>{item.label}</span>
             </NavLink>
           );
@@ -96,5 +104,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </nav>
     </div>
     </RoomIntentProvider>
+  );
+}
+
+/** The coral unread count on the Messages tab. */
+function NavBadge({ count, floating = false }: { count: number; floating?: boolean }) {
+  return (
+    <span className={`nav-badge${floating ? ' floating' : ''}`} aria-label={`${count} unread`}>
+      {count > 99 ? '99+' : count}
+    </span>
   );
 }

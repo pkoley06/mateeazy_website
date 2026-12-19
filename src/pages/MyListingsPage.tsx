@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Eye, EyeOff, MoreVertical, Pencil, Trash2 } from 'lucide-react';
 import { listingApi } from '../api/endpoints';
 import type { ListingDetail } from '../types/api';
-import { HeartPill, RoomCard } from '../components/RoomCard';
+import { RoomCard } from '../components/RoomCard';
 import { useToast } from '../context/ToastContext';
 import { listingEditable, listingToCard } from '../utils/roomFit';
 
@@ -21,19 +21,6 @@ export function MyListingsPage({ mode }: { mode: 'my' | 'liked' }) {
       .then((res) => setItems(res || []))
       .finally(() => setLoading(false));
   }, [mode]);
-
-  const unlike = async (e: React.MouseEvent, id: string) => {
-    e.stopPropagation();
-    // The card leaves the list at once; it comes back if the server refuses.
-    const before = items;
-    setItems((prev) => prev.filter((l) => l.id !== id));
-    try {
-      await listingApi.toggleLike(id);
-    } catch {
-      setItems(before);
-      showToast('Could not update your saved rooms', 'error');
-    }
-  };
 
   const toggleAvailability = async (l: ListingDetail) => {
     try {
@@ -96,17 +83,19 @@ export function MyListingsPage({ mode }: { mode: 'my' | 'liked' }) {
                   </span>
                 ) : undefined
               }
+              // Un-liking on Liked rooms takes the room off the list.
+              onLikeChange={(liked) => {
+                if (mode === 'liked' && !liked) setItems((prev) => prev.filter((x) => x.id !== l.id));
+              }}
               topRight={
-                mode === 'liked' ? (
-                  <HeartPill liked onToggle={(e) => void unlike(e, l.id)} />
-                ) : (
+                mode === 'my' ? (
                   <OwnerMenu
                     listing={l}
                     onEdit={() => navigate(`/listings/${l.id}/edit`)}
                     onToggle={() => void toggleAvailability(l)}
                     onDelete={() => void remove(l)}
                   />
-                )
+                ) : undefined
               }
             />
           ))}

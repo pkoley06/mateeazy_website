@@ -95,6 +95,9 @@ export interface DiscoveryCard {
   compatibilityHighlights: string[];
   photoUrls: string[];
   likedByMe?: boolean | null;
+  /** Totals shown on the room card (0 from an older server). */
+  likesCount?: number;
+  commentsCount?: number;
   createdAt?: string | null;
   seekerGoal?: RoomFinderGoal;
   /** Rooms only; null when the lister never said. */
@@ -143,6 +146,9 @@ export interface ListingDetail {
   hostAge?: number | null;
   hostAvatarUrl?: string | null;
   hostOccupationTitle?: string | null;
+  /** Totals the room card shows; 0 from an older server. */
+  likesCount?: number;
+  commentsCount?: number;
   createdAt?: string | null;
   matchPercentage?: number | null;
   compatibilityHighlights?: string[];
@@ -229,6 +235,8 @@ export interface ChatParticipant {
   avatarUrl?: string | null;
   isOnline: boolean;
   lastSeenAt?: string | null;
+  /** The MateEazy Team account: no profile page, can't be replied to. */
+  isTeam?: boolean;
 }
 
 export interface ChatListingSummary {
@@ -238,21 +246,34 @@ export interface ChatListingSummary {
   localityName: string;
 }
 
+export type ChatMessageType = 'TEXT' | 'IMAGE' | 'GIF' | 'AUDIO';
+export type ChatMessageStatus = 'SENT' | 'DELIVERED' | 'READ';
+export type ConversationRequestStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED';
+
+/** One row of the inbox: GET /api/v1/chat/conversations. */
 export interface Conversation {
   id: string;
-  otherParticipant: ChatParticipant;
+  participant: ChatParticipant;
   listing?: ChatListingSummary | null;
-  requestStatus: 'PENDING' | 'ACCEPTED' | 'REJECTED';
-  initiatedByMe: boolean;
+  requestStatus: ConversationRequestStatus;
+  /** Who sent the first message (the person who made the request). */
+  initiatorUserId?: string | null;
   unreadCount: number;
+  createdAt?: string;
   lastMessage?: {
     content: string;
     sentAt: string;
-    status: 'SENT' | 'DELIVERED' | 'READ';
+    status: ChatMessageStatus;
     senderId: string;
-    messageType: 'TEXT' | 'IMAGE' | 'GIF';
+    messageType: ChatMessageType;
     attachmentCount?: number;
   } | null;
+}
+
+export interface MessageReaction {
+  emoji: string;
+  count: number;
+  userIds: string[];
 }
 
 export interface ChatMessage {
@@ -262,14 +283,58 @@ export interface ChatMessage {
   recipientId: string;
   content: string;
   sentAt: string;
-  status: 'SENT' | 'DELIVERED' | 'READ';
-  messageType: 'TEXT' | 'IMAGE' | 'GIF';
+  status: ChatMessageStatus;
+  deliveredAt?: string | null;
+  readAt?: string | null;
+  messageType: ChatMessageType;
   attachmentUrls?: string[];
+  /** AUDIO only. */
+  durationMs?: number | null;
+  /** AUDIO only: one digit 0-9 per loudness bar. */
+  waveform?: string | null;
   replyToMessageId?: string | null;
   replyToContent?: string | null;
   replyToSenderName?: string | null;
   isEdited?: boolean;
+  editedAt?: string | null;
   isDeleted?: boolean;
+  reactions?: MessageReaction[];
+  /** A MateEazy Team message may carry one button. */
+  actionRoute?: string | null;
+  actionLabel?: string | null;
+}
+
+export interface ChatMessagePage {
+  content: ChatMessage[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  last: boolean;
+}
+
+export interface ChatPresence {
+  isOnline: boolean;
+  lastSeenAt?: string | null;
+}
+
+export interface ChatMediaQuota {
+  limit: number;
+  used: number;
+  remaining: number;
+}
+
+export interface ChatGif {
+  id: string;
+  url: string;
+  previewUrl: string;
+  width: number;
+  height: number;
+}
+
+export interface ChatGifPage {
+  results: ChatGif[];
+  next?: string | null;
 }
 
 export interface SharePreview {

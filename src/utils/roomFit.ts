@@ -272,6 +272,8 @@ export function listingToCard(
     compatibilityHighlights: matchApplies ? l.compatibilityHighlights ?? [] : [],
     photoUrls: l.photoUrls,
     likedByMe: opts.liked ?? null,
+    likesCount: l.likesCount ?? 0,
+    commentsCount: l.commentsCount ?? 0,
     createdAt: l.createdAt,
     hostResidency: l.hostResidency ?? null,
     matchApplies,

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { currentRoomIntent, useRoomIntent } from '../context/RoomIntentContext';
+import { Avatar } from '../components/Avatar';
 
 export function OwnProfilePage() {
   const { profile, signOut } = useAuth();
@@ -21,9 +22,7 @@ export function OwnProfilePage() {
     <div style={{ maxWidth: 680, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
       {/* Header Card */}
       <div className="card" style={{ padding: 22, display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-        <img
-          src={profile.avatarUrl || '/assets/img/avatar-priya.png'}
-          alt={profile.fullName}
+        <Avatar src={profile.avatarUrl} name={profile.fullName}
           style={{
             width: 76,
             height: 76,

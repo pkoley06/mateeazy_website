@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Heart,
+  MessageCircle,
   Share2,
   Check,
   ShieldAlert,
@@ -12,6 +13,7 @@ import type { CommentItem, DiscoveryCard, ListingDetail } from '../types/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { trackEvent } from '../config/analytics';
+import { useStartChat } from '../utils/useStartChat';
 import { PhotoGallery } from '../components/PhotoGallery';
 import { CommentSection } from '../components/CommentSection';
 import { MapPreview } from '../components/MapPreview';
@@ -24,6 +26,7 @@ import {
   listingEditable,
   roomAdmits,
 } from '../utils/roomFit';
+import { Avatar } from '../components/Avatar';
 
 export function RoomDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -31,6 +34,7 @@ export function RoomDetailPage() {
   const location = useLocation();
   const { userId, profile } = useAuth();
   const { showToast } = useToast();
+  const { start: startChat, starting } = useStartChat();
 
   const passedCard = (location.state as { card?: DiscoveryCard } | null)?.card;
 
@@ -66,6 +70,13 @@ export function RoomDetailPage() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  // The card's comment button lands here, on the thread.
+  useEffect(() => {
+    if (listing && location.hash === '#comments') {
+      document.getElementById('comments')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [listing, location.hash]);
 
   const handleBack = () => {
     if (window.history.length > 2) {
@@ -349,9 +360,7 @@ export function RoomDetailPage() {
           to={`/users/${listing.hostUserId}`}
           style={{ display: 'flex', alignItems: 'center', gap: 12 }}
         >
-          <img
-            src={listing.hostAvatarUrl || '/assets/img/avatar-priya.png'}
-            alt={listing.hostName || 'Host'}
+          <Avatar src={listing.hostAvatarUrl} name={listing.hostName || 'Host'}
             style={{
               width: 52,
               height: 52,
@@ -379,14 +388,25 @@ export function RoomDetailPage() {
             <span style={{ fontSize: 12, color: 'var(--muted)' }}>Rooms can be edited for 24 hours after posting</span>
           )
         ) : (
-          <Link to={`/users/${listing.hostUserId}`} className="btn-secondary">
-            View profile
-          </Link>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={starting}
+              onClick={() => void startChat(listing.hostUserId, listing.id)}
+            >
+              <MessageCircle size={16} />
+              <span>Message</span>
+            </button>
+            <Link to={`/users/${listing.hostUserId}`} className="btn-secondary">
+              View profile
+            </Link>
+          </div>
         )}
       </div>
 
       {/* Comments */}
-      <div className="card" style={{ padding: 20, marginTop: 16 }}>
+      <div id="comments" className="card" style={{ padding: 20, marginTop: 16, scrollMarginTop: 80 }}>
         <CommentSection
           comments={comments}
           onAdd={async (content, parentId) => {

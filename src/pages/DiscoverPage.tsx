@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   SlidersHorizontal,
@@ -8,16 +8,29 @@ import {
   Briefcase,
   ArrowRight,
 } from 'lucide-react';
-import { discoveryApi, listingApi, userApi, type DiscoveryParams } from '../api/endpoints';
+import { discoveryApi, userApi, type DiscoveryParams } from '../api/endpoints';
 import type { DiscoveryCard } from '../types/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { FilterModal } from '../components/FilterModal';
 import { RoomFinderModal } from '../components/RoomFinderModal';
 import { PlaceAutocompleteInput } from '../components/PlaceAutocompleteInput';
-import { HeartPill, RoomCard } from '../components/RoomCard';
+import { RoomCard } from '../components/RoomCard';
+import { Avatar } from '../components/Avatar';
 
 const SAVED_LOC_KEY = 'mateeazy_last_location';
+const VIEW_KEY = 'mateeazy_discover_view';
+
+type DiscoverTab = 'ALL' | 'ROOMS' | 'FLATMATES';
+
+/** Filters and tab survive opening a room and coming back (this browser tab only). */
+function getSavedView(): { tab?: DiscoverTab; filters?: DiscoveryParams } {
+  try {
+    return JSON.parse(sessionStorage.getItem(VIEW_KEY) || '{}');
+  } catch {
+    return {};
+  }
+}
 
 function getInitialLocation(): { lat: number; lng: number; label: string; hasSaved: boolean } {
   try {
@@ -54,7 +67,8 @@ export function DiscoverPage() {
   const [showRoomFinder, setShowRoomFinder] = useState(
     Boolean((location.state as { openFinder?: boolean } | null)?.openFinder)
   );
-  const [tab, setTab] = useState<'ALL' | 'ROOMS' | 'FLATMATES'>('ALL');
+  const savedView = useState(getSavedView)[0];
+  const [tab, setTab] = useState<DiscoverTab>(savedView.tab ?? 'ALL');
   const [coords, setCoords] = useState<{ lat: number; lng: number }>({
     lat: initialLoc.lat,
     lng: initialLoc.lng,
@@ -63,10 +77,17 @@ export function DiscoverPage() {
     initialLoc.hasSaved ? initialLoc.label : ''
   );
 
-  const [filters, setFilters] = useState<DiscoveryParams>({
-    radiusKm: 50,
-    sortBy: 'DISTANCE',
-  });
+  const [filters, setFilters] = useState<DiscoveryParams>(
+    savedView.filters ?? { radiusKm: 50, sortBy: 'DISTANCE' }
+  );
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(VIEW_KEY, JSON.stringify({ tab, filters }));
+    } catch {
+      // ignore
+    }
+  }, [tab, filters]);
 
   const saveLocation = (lat: number, lng: number, label: string) => {
     setCoords({ lat, lng });
@@ -78,7 +99,10 @@ export function DiscoverPage() {
     }
   };
 
+  // Only the very first visit asks where you are. After that the area you
+  // searched (or chose with the locate button) stays put when you come back.
   useEffect(() => {
+    if (initialLoc.hasSaved) return;
     if (!navigator.geolocation) {
       setGeoReady(true);
       return;
@@ -135,25 +159,6 @@ export function DiscoverPage() {
   useEffect(() => {
     void loadFeed();
   }, [loadFeed]);
-
-  const toggleLike = async (e: React.MouseEvent, card: DiscoveryCard) => {
-    e.stopPropagation();
-    if (!card.listingId) return;
-    setCards((prev) =>
-      prev.map((c) =>
-        c.listingId === card.listingId ? { ...c, likedByMe: !c.likedByMe } : c
-      )
-    );
-    try {
-      await listingApi.toggleLike(card.listingId);
-    } catch {
-      setCards((prev) =>
-        prev.map((c) =>
-          c.listingId === card.listingId ? { ...c, likedByMe: card.likedByMe } : c
-        )
-      );
-    }
-  };
 
   const visibleCards = cards.filter((c) => {
     if (tab === 'ROOMS') return Boolean(c.listingId);
@@ -349,9 +354,7 @@ export function DiscoverPage() {
                   onClick={() => navigate(`/users/${card.hostUserId}`)}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                    <img
-                      src={card.avatarUrl || '/assets/img/avatar-priya.png'}
-                      alt={card.hostName}
+                    <Avatar src={card.avatarUrl} name={card.hostName}
                       style={{
                         width: 60,
                         height: 60,
@@ -447,11 +450,18 @@ export function DiscoverPage() {
                     state: { card },
                   })
                 }
-                topRight={
-                  <HeartPill
-                    liked={Boolean(card.likedByMe)}
-                    onToggle={(e) => toggleLike(e, card)}
-                  />
+                onLikeChange={(liked) =>
+                  setCards((prev) =>
+                    prev.map((c) =>
+                      c.listingId === card.listingId
+                        ? {
+                            ...c,
+                            likedByMe: liked,
+                            likesCount: Math.max(0, (c.likesCount ?? 0) + (liked ? 1 : -1)),
+                          }
+                        : c
+                    )
+                  )
                 }
               />
             );

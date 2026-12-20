@@ -105,7 +105,7 @@ function ChatThread() {
   }, [branding.gifsEnabled]);
 
   // Presence: the conversation carries a snapshot; keep it fresh while open.
-  const partnerId = conversation?.participant.id;
+  const partnerId = conversation?.participant?.id;
   useEffect(() => {
     if (!partnerId) return;
     let alive = true;
@@ -245,7 +245,7 @@ function ChatThread() {
     conversation?.requestStatus === 'PENDING' && !!conversation.initiatorUserId && conversation.initiatorUserId !== userId;
   const rejectedForMe =
     conversation?.requestStatus === 'REJECTED' && !!userId && conversation.initiatorUserId === userId;
-  const partnerName = conversation?.participant.fullName ?? 'them';
+  const partnerName = conversation?.participant?.fullName ?? 'them';
 
   const lockedReason = rejectedForMe
     ? 'This message request was declined.'
@@ -255,10 +255,10 @@ function ChatThread() {
 
   const subtitle = partnerTyping
     ? 'typing…'
-    : (presence?.isOnline ?? conversation?.participant.isOnline)
+    : (presence?.isOnline ?? conversation?.participant?.isOnline)
       ? 'Online'
-      : (presence?.lastSeenAt ?? conversation?.participant.lastSeenAt)
-        ? `Last seen ${formatLastSeenLabel((presence?.lastSeenAt ?? conversation?.participant.lastSeenAt)!)}`
+      : (presence?.lastSeenAt ?? conversation?.participant?.lastSeenAt)
+        ? `Last seen ${formatLastSeenLabel((presence?.lastSeenAt ?? conversation?.participant?.lastSeenAt)!)}`
         : 'Offline';
 
   // ------------------------------------------------------------------ actions
@@ -284,7 +284,7 @@ function ChatThread() {
         id: localId,
         conversationId,
         senderId: userId,
-        recipientId: conversation.participant.id,
+        recipientId: conversation.participant?.id ?? '',
         sentAt: new Date().toISOString(),
         status: 'SENT',
       },
@@ -487,7 +487,7 @@ function ChatThread() {
         <button type="button" className="icon-circle-btn" aria-label="Back to messages" onClick={() => navigate('/chat')}>
           <ArrowLeft size={18} />
         </button>
-        {conversation ? (
+        {conversation?.participant ? (
           <>
             {conversation.participant.isTeam ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
@@ -529,10 +529,12 @@ function ChatThread() {
         <Link to={`/discover/room/${conversation.listing.id}`} className="card card-interactive" style={{ padding: '8px 14px', marginBottom: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 13 }}>
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             <span style={{ color: 'var(--muted)' }}>About </span>
-            <strong>{conversation.listing.title}</strong>
-            <span style={{ color: 'var(--muted)' }}> · {conversation.listing.localityName}</span>
+            <strong>{conversation.listing.title ?? 'Room'}</strong>
+            {conversation.listing.localityName && <span style={{ color: 'var(--muted)' }}> · {conversation.listing.localityName}</span>}
           </span>
-          <strong style={{ color: 'var(--coral)', flexShrink: 0 }}>₹{conversation.listing.rentAmount.toLocaleString('en-IN')}</strong>
+          {conversation.listing.rentAmount != null && (
+            <strong style={{ color: 'var(--coral)', flexShrink: 0 }}>₹{conversation.listing.rentAmount.toLocaleString('en-IN')}</strong>
+          )}
         </Link>
       )}
 

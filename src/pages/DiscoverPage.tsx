@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   SlidersHorizontal,
@@ -22,6 +22,15 @@ const SAVED_LOC_KEY = 'mateeazy_last_location';
 const VIEW_KEY = 'mateeazy_discover_view';
 
 type DiscoverTab = 'ALL' | 'ROOMS' | 'FLATMATES';
+
+/**
+ * The last feed and where the reader was in it. Opening a room unmounts this
+ * page; without this, coming back refetched the list and started at the top.
+ */
+const FEED_FRESH_MS = 5 * 60 * 1000;
+let feedCache: { key: string; cards: DiscoveryCard[]; scrollY: number; at: number } | null = null;
+const feedKey = (filters: DiscoveryParams, c: { lat: number; lng: number }) =>
+  JSON.stringify([filters, c.lat, c.lng]);
 
 /** Filters and tab survive opening a room and coming back (this browser tab only). */
 function getSavedView(): { tab?: DiscoverTab; filters?: DiscoveryParams } {
@@ -59,8 +68,13 @@ export function DiscoverPage() {
   const location = useLocation();
 
   const initialLoc = getInitialLocation();
-  const [cards, setCards] = useState<DiscoveryCard[]>([]);
-  const [loading, setLoading] = useState(true);
+  const savedView0 = getSavedView();
+  const startKey = feedKey(savedView0.filters ?? { radiusKm: 50, sortBy: 'DISTANCE' }, { lat: initialLoc.lat, lng: initialLoc.lng });
+  const restored = feedCache && feedCache.key === startKey ? feedCache : null;
+  const [cards, setCards] = useState<DiscoveryCard[]>(restored?.cards ?? []);
+  const [loading, setLoading] = useState(!restored);
+  const restoreScroll = useRef<number | null>(restored ? restored.scrollY : null);
+  const servedFromCache = useRef(Boolean(restored && Date.now() - restored.at < FEED_FRESH_MS));
   const [geoReady, setGeoReady] = useState(initialLoc.hasSaved);
   const [showFilters, setShowFilters] = useState(false);
   // After "What brings you here?" and the habits, the search area opens here.
@@ -137,7 +151,14 @@ export function DiscoverPage() {
 
   const loadFeed = useCallback(async () => {
     if (!geoReady) return;
-    setLoading(true);
+    // Back from a room: the list on screen is the one to keep.
+    if (servedFromCache.current) {
+      servedFromCache.current = false;
+      return;
+    }
+    // A cached list is shown while a stale one refreshes quietly.
+    const quiet = feedCache?.key === feedKey(filters, coords);
+    if (!quiet) setLoading(true);
     try {
       const res = await discoveryApi.getFeed({
         ...filters,
@@ -146,6 +167,8 @@ export function DiscoverPage() {
         size: 40,
       });
       setCards(res.content || []);
+      feedCache = { key: feedKey(filters, coords), cards: res.content || [], scrollY: 0, at: Date.now() };
+      restoreScroll.current = null;
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'Could not load discovery feed',
@@ -159,6 +182,24 @@ export function DiscoverPage() {
   useEffect(() => {
     void loadFeed();
   }, [loadFeed]);
+
+  // Keep the cache in step with likes made on the cards, and remember the scroll.
+  useEffect(() => {
+    if (feedCache && feedCache.key === feedKey(filters, coords)) feedCache.cards = cards;
+  }, [cards, filters, coords]);
+  useEffect(() => {
+    const onScroll = () => {
+      if (feedCache) feedCache.scrollY = window.scrollY;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  useLayoutEffect(() => {
+    if (restoreScroll.current !== null && !loading && cards.length > 0) {
+      window.scrollTo(0, restoreScroll.current);
+      restoreScroll.current = null;
+    }
+  }, [loading, cards]);
 
   const visibleCards = cards.filter((c) => {
     if (tab === 'ROOMS') return Boolean(c.listingId);

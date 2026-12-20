@@ -140,11 +140,30 @@ export function RoomCard({
             background: 'var(--surface-alt)',
           }}
         >
-          <img
-            src={photos[index]}
-            alt={card.title || 'Room'}
-            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
-          />
+          {/* Neighbouring photos are already in the page (hidden), so a step shows
+              the next picture at once instead of the old one until it downloads. */}
+          {photos.map((url, i) =>
+            Math.abs(i - index) <= 1 || (index === 0 && i === photos.length - 1) || (index === photos.length - 1 && i === 0) ? (
+              <img
+                key={url + i}
+                src={url}
+                alt={i === index ? card.title || 'Room' : ''}
+                aria-hidden={i !== index}
+                decoding="async"
+                loading={i === index ? 'eager' : 'lazy'}
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'cover',
+                  opacity: i === index ? 1 : 0,
+                  transition: 'opacity 120ms ease-out',
+                  pointerEvents: 'none',
+                }}
+              />
+            ) : null
+          )}
 
           {photos.length > 1 && (
             <>

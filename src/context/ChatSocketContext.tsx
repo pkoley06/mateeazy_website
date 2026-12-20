@@ -125,7 +125,7 @@ export function ChatSocketProvider({ children }: { children: React.ReactNode }) 
     void syncWebPush();
 
     const client = new Client({
-      brokerURL: ENV.apiBaseUrl.replace(/^http/, 'ws') + '/ws-comments/websocket',
+      brokerURL: ENV.apiBaseUrl.replace(/^http/, 'ws') + '/ws-comments',
       connectHeaders: { Authorization: `Bearer ${token}` },
       reconnectDelay: 5000,
       onConnect: () => {

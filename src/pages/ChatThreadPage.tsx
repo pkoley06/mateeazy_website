@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, MoreVertical, ShieldCheck, Trash2 } from 'lucide-react';
 import { chatApi, uploadApi } from '../api/endpoints';
@@ -20,7 +20,7 @@ const PRESENCE_REFRESH_MS = 45_000;
 let localCounter = 0;
 const newLocalId = () => `local-${Date.now()}-${++localCounter}`;
 
-export function ChatThreadPage() {
+function ChatThread() {
   const { conversationId } = useParams<{ conversationId: string }>();
   const navigate = useNavigate();
   const { userId } = useAuth();
@@ -181,12 +181,8 @@ export function ChatThreadPage() {
       if (event.kind === 'message') {
         const incoming = event.message;
         setPartnerTyping(false);
-        setMessages((prev) => {
-          if (prev.some((m) => m.id === incoming.id)) return prev;
-          const next = [...prev, incoming];
-          if (document.visibilityState === 'visible') markRead(next);
-          return next;
-        });
+        setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
+        if (document.visibilityState === 'visible' && incoming.senderId !== userId) markRead([incoming]);
       } else if (event.kind === 'receipt') {
         const ids = new Set(event.messageIds);
         setMessages((prev) =>
@@ -267,8 +263,9 @@ export function ChatThreadPage() {
 
   // ------------------------------------------------------------------ actions
 
-  const addOrReplace = (localId: string | null, saved: ChatMessage) =>
+  const addOrReplace = (localId: string | null, saved: ChatMessage | undefined) =>
     setMessages((prev) => {
+      if (!saved?.id) return prev.filter((m) => m.id !== localId);
       const without = prev.filter((m) => m.id !== localId && m.id !== saved.id);
       return [...without, saved];
     });
@@ -692,5 +689,35 @@ function HeaderText({ name, subtitle, typing, team = false }: { name: string; su
       </strong>
       <div style={{ fontSize: 11, color: typing || subtitle === 'Online' ? 'var(--success)' : 'var(--muted)' }}>{subtitle}</div>
     </div>
+  );
+}
+
+/** A crash while rendering a thread shows what went wrong instead of a blank page. */
+class ThreadBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidCatch(error: Error, info: { componentStack?: string | null }) {
+    console.error('Chat thread crashed', error, info.componentStack);
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="card" style={{ maxWidth: 720, margin: '24px auto', padding: 20 }}>
+        <strong>This chat could not be shown.</strong>
+        <p style={{ color: 'var(--muted)', fontSize: 13, margin: '8px 0 14px', overflowWrap: 'anywhere' }}>{this.state.error.message}</p>
+        <button type="button" className="btn-primary" onClick={() => window.location.reload()}>Reload chat</button>
+      </div>
+    );
+  }
+}
+
+export function ChatThreadPage() {
+  const { conversationId } = useParams<{ conversationId: string }>();
+  return (
+    <ThreadBoundary key={conversationId}>
+      <ChatThread />
+    </ThreadBoundary>
   );
 }

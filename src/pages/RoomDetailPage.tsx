@@ -271,7 +271,10 @@ export function RoomDetailContent({
               ₹{listing.rentAmount.toLocaleString('en-IN')}
             </div>
             <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
-              per month · ₹{listing.depositAmount.toLocaleString('en-IN')} deposit
+              per month
+            </div>
+            <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
+              ₹{listing.depositAmount.toLocaleString('en-IN')} deposit
             </div>
           </div>
 

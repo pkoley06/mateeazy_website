@@ -249,8 +249,10 @@ export function RoomCard({
             `${card.roomType === 'PRIVATE' ? 'Private' : 'Shared'} room in ${card.localityName}`}
         </h3>
         <div style={{ fontSize: 13, color: 'var(--muted)' }}>
-          {card.localityName}
-          {showDistance && card.distanceKm != null ? ` · ${card.distanceKm.toFixed(1)} km` : ''}
+          {[card.localityName, card.city].filter((p, i, arr) => Boolean(p) && arr.indexOf(p) === i).join(', ')}
+          {showDistance && card.distanceKm != null && card.distanceKm > 0
+            ? ` · ${card.distanceKm.toFixed(1)} km`
+            : ''}
         </div>
         <div style={{ fontSize: 13, color: 'var(--muted)', fontWeight: 500 }}>
           {[
@@ -271,6 +273,11 @@ export function RoomCard({
             </div>
           )}
           {ago && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>{ago}</div>}
+          {(card.coupleFriendly || card.genderPreference === 'COUPLE_ONLY') && (
+            <div style={{ marginTop: 6 }}>
+              <span className="chip coral" style={{ fontSize: 11 }}>Couple friendly</span>
+            </div>
+          )}
           {card.compatibilityHighlights.length > 0 && (
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
               {card.compatibilityHighlights.slice(0, 2).map((h) => (

@@ -60,18 +60,43 @@ export function FilterModal({ initial, onApply, onClose }: FilterModalProps) {
 
           <div>
             <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 8 }}>
-              Search radius: {filters.radiusKm ?? 50} km
+              Tenant preference & facilities
             </label>
-            <input
-              type="range"
-              min={2}
-              max={50}
-              value={filters.radiusKm ?? 50}
-              onChange={(e) =>
-                setFilters((f) => ({ ...f, radiusKm: Number(e.target.value) }))
-              }
-              style={{ width: '100%', accentColor: 'var(--coral)' }}
-            />
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={`chip ${filters.coupleFriendly ? 'active' : ''}`}
+                onClick={() =>
+                  setFilters((f) => ({
+                    ...f,
+                    coupleFriendly: f.coupleFriendly ? undefined : true,
+                  }))
+                }
+              >
+                Couple friendly
+              </button>
+              {[
+                { value: '', label: 'Any tenant' },
+                { value: 'MALE', label: 'Male only' },
+                { value: 'FEMALE', label: 'Female only' },
+                { value: 'COUPLE_ONLY', label: 'Couple only' },
+                { value: 'FAMILY', label: 'Family only' },
+              ].map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`chip ${(filters.genderPreference || '') === opt.value ? 'active' : ''}`}
+                  onClick={() =>
+                    setFilters((f) => ({
+                      ...f,
+                      genderPreference: opt.value || undefined,
+                    }))
+                  }
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div>
@@ -146,7 +171,7 @@ export function FilterModal({ initial, onApply, onClose }: FilterModalProps) {
               className="btn-secondary"
               style={{ flex: 1 }}
               onClick={() => {
-                onApply({ radiusKm: 50, sortBy: 'DISTANCE' });
+                onApply({ sortBy: 'DISTANCE' });
                 onClose();
               }}
             >

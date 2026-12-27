@@ -12,6 +12,7 @@ import type {
   CommentItem,
   CommunityPost,
   Conversation,
+  ConversationRatingState,
   DiscoveryFeedResponse,
   ListingDetail,
   OtherUserProfile,
@@ -133,7 +134,12 @@ export interface DiscoveryParams {
   lat?: number;
   lng?: number;
   radiusKm?: number;
+  city?: string;
+  mode?: 'CITY_FIRST' | 'INDIA' | 'RADIUS';
+  cursor?: string;
   gender?: string;
+  genderPreference?: string;
+  coupleFriendly?: boolean;
   minRent?: number;
   maxRent?: number;
   listingType?: string;
@@ -331,6 +337,23 @@ export const chatApi = {
     if (pos) qs.set('pos', pos);
     return apiRequest<ChatGifPage>(`/api/v1/gifs/search?${qs.toString()}`);
   },
+  getRating: (conversationId: string) =>
+    apiRequest<ConversationRatingState>(
+      `/api/v1/chat/conversations/${conversationId}/rating`
+    ),
+  submitRating: (conversationId: string, score: number, comment?: string) =>
+    apiRequest<ConversationRatingState>(
+      `/api/v1/chat/conversations/${conversationId}/rating`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ score, ...(comment ? { comment } : {}) }),
+      }
+    ),
+  dismissRatingPrompt: (conversationId: string) =>
+    apiRequest<ConversationRatingState>(
+      `/api/v1/chat/conversations/${conversationId}/rating/dismiss`,
+      { method: 'POST' }
+    ),
 };
 
 export const notificationsApi = {

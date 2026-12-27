@@ -14,7 +14,8 @@ export type GenderPreference =
   | 'FEMALE'
   | 'NON_BINARY'
   | 'OTHER'
-  | 'FAMILY';
+  | 'FAMILY'
+  | 'COUPLE_ONLY';
 export type HostResidency = 'LIVES_HERE' | 'MOVING_OUT' | 'OWNER';
 export type FacilitySharing = 'SHARED' | 'PRIVATE';
 export type RoomFinderGoal = 'ROOM' | 'MATE';
@@ -89,7 +90,11 @@ export interface DiscoveryCard {
   depositAmount?: number | null;
   localityName: string;
   city?: string | null;
+  district?: string | null;
   genderPreference?: GenderPreference;
+  coupleFriendly?: boolean;
+  /** 1 = same city/metro/district, 2 = outside searched city. */
+  tier?: number | null;
   distanceKm: number;
   matchPercentage?: number | null;
   compatibilityHighlights: string[];
@@ -114,6 +119,10 @@ export interface DiscoveryFeedResponse {
   totalElements: number;
   totalPages: number;
   last: boolean;
+  expanded?: boolean;
+  feedMode?: 'CITY_FIRST' | 'INDIA' | 'RADIUS';
+  nextCursor?: string | null;
+  hasMore?: boolean;
 }
 
 export interface ListingDetail {
@@ -130,6 +139,7 @@ export interface ListingDetail {
   longitude?: number | null;
   localityName: string;
   city: string;
+  district?: string | null;
   stateName?: string | null;
   postalCode?: string | null;
   description?: string | null;
@@ -139,6 +149,7 @@ export interface ListingDetail {
   amenities: string[];
   houseRules: string[];
   genderPreference: GenderPreference;
+  coupleFriendly?: boolean;
   kitchenType?: FacilitySharing | null;
   washroomType?: FacilitySharing | null;
   isAvailable: boolean;
@@ -351,6 +362,18 @@ export interface BrandingConfig {
   googleMapsApiKey?: string | null;
   privacyPolicyUrl?: string | null;
   termsOfServiceUrl?: string | null;
+}
+
+export interface ConversationRatingState {
+  canRate: boolean;
+  shouldPrompt: boolean;
+  myRating?: {
+    score: number;
+    comment?: string | null;
+    createdAt: string;
+    updatedAt: string;
+  } | null;
+  dismissedAt?: string | null;
 }
 
 export interface AppNotification {

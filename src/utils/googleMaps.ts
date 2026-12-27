@@ -52,6 +52,7 @@ export interface GeocodedPlace {
   lng: number;
   locality: string;
   city: string;
+  district?: string;
   state: string;
   postalCode: string;
   label: string;
@@ -59,9 +60,10 @@ export interface GeocodedPlace {
 
 function parseGoogleAddressComponents(
   components: google.maps.GeocoderAddressComponent[]
-): Pick<GeocodedPlace, 'locality' | 'city' | 'state' | 'postalCode'> {
+): Pick<GeocodedPlace, 'locality' | 'city' | 'district' | 'state' | 'postalCode'> {
   let locality = '';
   let city = '';
+  let district = '';
   let state = '';
   let postalCode = '';
   for (const c of components) {
@@ -69,6 +71,8 @@ function parseGoogleAddressComponents(
       if (!locality) locality = c.long_name;
     } else if (c.types.includes('locality')) {
       city = c.long_name;
+    } else if (c.types.includes('administrative_area_level_2')) {
+      if (!district) district = c.long_name;
     } else if (c.types.includes('administrative_area_level_1')) {
       state = c.long_name;
     } else if (c.types.includes('postal_code')) {
@@ -76,7 +80,7 @@ function parseGoogleAddressComponents(
     }
   }
   if (!locality && city) locality = city;
-  return { locality, city, state, postalCode };
+  return { locality, city, district, state, postalCode };
 }
 
 export async function forwardGeocode(
@@ -109,24 +113,39 @@ export async function forwardGeocode(
 
   try {
     const res = await fetch(
-      `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=in&q=${encodeURIComponent(query)}`
+      `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=1&countrycodes=in&q=${encodeURIComponent(query)}`
     );
     if (res.ok) {
       const list = (await res.json()) as Array<{
         lat: string;
         lon: string;
         display_name: string;
+        address?: {
+          suburb?: string;
+          neighbourhood?: string;
+          city?: string;
+          town?: string;
+          state_district?: string;
+          county?: string;
+          state?: string;
+          postcode?: string;
+        };
       }>;
       if (list[0]) {
         const parts = list[0].display_name.split(',').map((s) => s.trim());
+        const a = list[0].address;
+        const locality = a?.suburb || a?.neighbourhood || parts[0] || '';
+        const city = a?.city || a?.town || parts[1] || '';
+        const district = a?.state_district || a?.county || '';
         return {
           lat: parseFloat(list[0].lat),
           lng: parseFloat(list[0].lon),
-          locality: parts[0] || '',
-          city: parts[1] || '',
-          state: parts[2] || '',
-          postalCode: '',
-          label: parts.slice(0, 2).join(', '),
+          locality,
+          city,
+          district,
+          state: a?.state || parts[2] || '',
+          postalCode: a?.postcode || '',
+          label: [locality, city].filter(Boolean).join(', ') || parts.slice(0, 2).join(', '),
         };
       }
     }
@@ -171,6 +190,8 @@ export async function reverseGeocode(
           city_district?: string;
           city?: string;
           town?: string;
+          state_district?: string;
+          county?: string;
           state?: string;
           postcode?: string;
         };
@@ -179,9 +200,11 @@ export async function reverseGeocode(
       if (a) {
         const locality = a.suburb || a.neighbourhood || a.city_district || '';
         const city = a.city || a.town || '';
+        const district = a.state_district || a.county || '';
         return {
           locality,
           city,
+          district,
           state: a.state || '',
           postalCode: a.postcode || '',
           label: [locality, city].filter(Boolean).join(', ') || 'Selected location',

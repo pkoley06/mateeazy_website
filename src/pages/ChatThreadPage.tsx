@@ -1,8 +1,8 @@
 import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, MoreVertical, ShieldCheck, Trash2 } from 'lucide-react';
+import { ArrowLeft, MoreVertical, ShieldCheck, Star, Trash2 } from 'lucide-react';
 import { chatApi, uploadApi } from '../api/endpoints';
-import type { ChatGif, ChatMessage, ChatMediaQuota, ChatPresence, Conversation } from '../types/api';
+import type { ChatGif, ChatMessage, ChatMediaQuota, ChatPresence, Conversation, ConversationRatingState } from '../types/api';
 import { useAuth } from '../context/AuthContext';
 import { useBranding } from '../context/BrandingContext';
 import { useChatSocket } from '../context/ChatSocketContext';
@@ -11,6 +11,7 @@ import { ChatAvatar } from '../components/chat/ChatAvatar';
 import { ChatComposer } from '../components/chat/ChatComposer';
 import { GifPicker } from '../components/chat/GifPicker';
 import { ImageLightbox } from '../components/chat/ImageLightbox';
+import { ChatRatingModal } from '../components/chat/ChatRatingModal';
 import { MessageBubble, previewOf } from '../components/chat/MessageBubble';
 import { formatDayHeader, formatLastSeenLabel, isSameDay } from '../utils/chatTime';
 
@@ -45,6 +46,10 @@ function ChatThread() {
   const [lightbox, setLightbox] = useState<{ urls: string[]; index: number } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [ratingState, setRatingState] = useState<ConversationRatingState | null>(null);
+  const [ratingModalOpen, setRatingModalOpen] = useState(false);
+  const [ratingSaving, setRatingSaving] = useState(false);
+  const [inlineScore, setInlineScore] = useState(0);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stickToBottom = useRef(true);
@@ -92,6 +97,7 @@ function ChatThread() {
       } finally {
         if (!cancelled) setLoading(false);
       }
+      chatApi.getRating(conversationId).then((r) => !cancelled && setRatingState(r)).catch(() => {});
     })();
     return () => {
       cancelled = true;
@@ -463,6 +469,32 @@ function ChatThread() {
     }
   };
 
+  const submitRating = async (score: number) => {
+    if (!conversationId) return;
+    setRatingSaving(true);
+    try {
+      const updated = await chatApi.submitRating(conversationId, score);
+      setRatingState(updated);
+      setRatingModalOpen(false);
+      setInlineScore(0);
+      showToast(ratingState?.myRating ? 'Rating updated' : 'Thanks for your rating!', 'success');
+    } catch (err) {
+      fail(err, 'Could not save rating');
+    } finally {
+      setRatingSaving(false);
+    }
+  };
+
+  const dismissRating = async () => {
+    if (!conversationId) return;
+    try {
+      const updated = await chatApi.dismissRatingPrompt(conversationId);
+      setRatingState(updated);
+    } catch {
+      setRatingState((prev) => (prev ? { ...prev, shouldPrompt: false } : prev));
+    }
+  };
+
   // ------------------------------------------------------------------ render
 
   const rows = useMemo(() => {
@@ -512,7 +544,20 @@ function ChatThread() {
               <MoreVertical size={17} />
             </button>
             {menuOpen && (
-              <div className="msg-popover" style={{ right: 12, top: 52, flexDirection: 'column', minWidth: 150 }} onClick={(e) => e.stopPropagation()}>
+              <div className="msg-popover" style={{ right: 12, top: 52, flexDirection: 'column', minWidth: 165 }} onClick={(e) => e.stopPropagation()}>
+                {!conversation.participant.isTeam && ratingState?.canRate && (
+                  <button
+                    type="button"
+                    className="msg-menu-item"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setRatingModalOpen(true);
+                    }}
+                  >
+                    <Star size={14} color="var(--gold)" fill={ratingState.myRating ? 'var(--gold)' : 'none'} />
+                    {ratingState.myRating ? 'Edit Rating' : 'Rate User'}
+                  </button>
+                )}
                 <button type="button" className="msg-menu-item" style={{ color: 'var(--coral)' }} onClick={() => { setMenuOpen(false); setConfirmDelete(true); }}>
                   <Trash2 size={14} /> Delete chat
                 </button>
@@ -631,6 +676,62 @@ function ChatThread() {
         )}
       </div>
 
+      {/* Automatic non-intrusive rating prompt */}
+      {!conversation?.participant?.isTeam && ratingState?.shouldPrompt && (
+        <div
+          className="card"
+          style={{
+            padding: '12px 14px',
+            marginBottom: 10,
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+          }}
+        >
+          <div style={{ fontSize: 13 }}>
+            <strong>How was chatting with {partnerName}?</strong>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {[1, 2, 3, 4, 5].map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-label={`Rate ${value} stars`}
+                onClick={() => setInlineScore(value)}
+                style={{ border: 'none', background: 'transparent', padding: 2, cursor: 'pointer' }}
+              >
+                <Star
+                  size={20}
+                  color={value <= inlineScore ? 'var(--gold)' : 'var(--border)'}
+                  fill={value <= inlineScore ? 'var(--gold)' : 'none'}
+                />
+              </button>
+            ))}
+            {inlineScore > 0 && (
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ padding: '5px 12px', fontSize: 12 }}
+                disabled={ratingSaving}
+                onClick={() => void submitRating(inlineScore)}
+              >
+                Submit
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn-ghost"
+              style={{ padding: '5px 10px', fontSize: 12, color: 'var(--muted)' }}
+              onClick={() => void dismissRating()}
+            >
+              Not now
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Composer */}
       {!pendingForMe && (
         <ChatComposer
@@ -662,6 +763,16 @@ function ChatThread() {
           index={lightbox.index}
           onIndex={(i) => setLightbox({ ...lightbox, index: i })}
           onClose={() => setLightbox(null)}
+        />
+      )}
+      {ratingModalOpen && (
+        <ChatRatingModal
+          partnerName={partnerName}
+          initialScore={ratingState?.myRating?.score ?? 0}
+          isEdit={Boolean(ratingState?.myRating)}
+          saving={ratingSaving}
+          onSubmit={(score) => void submitRating(score)}
+          onClose={() => setRatingModalOpen(false)}
         />
       )}
       {confirmDelete && (

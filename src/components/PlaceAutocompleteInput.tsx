@@ -65,6 +65,8 @@ export function PlaceAutocompleteInput({
           neighbourhood?: string;
           city?: string;
           town?: string;
+          state_district?: string;
+          county?: string;
           state?: string;
           postcode?: string;
         };
@@ -79,6 +81,7 @@ export function PlaceAutocompleteInput({
               parts[0] ||
               '';
             const city = item.address?.city || item.address?.town || parts[1] || '';
+            const district = item.address?.state_district || item.address?.county || '';
             return {
               id: String(item.place_id),
               main: parts[0] || item.display_name,
@@ -89,6 +92,7 @@ export function PlaceAutocompleteInput({
                 lng: parseFloat(item.lon),
                 locality,
                 city,
+                district,
                 state: item.address?.state || '',
                 postalCode: item.address?.postcode || '',
                 label: [locality, city].filter(Boolean).join(', ') || parts[0],
@@ -172,6 +176,7 @@ export function PlaceAutocompleteInput({
             const loc = res.geometry.location;
             let locality = '';
             let city = '';
+            let district = '';
             let state = '';
             let postalCode = '';
             for (const c of res.address_components || []) {
@@ -183,6 +188,8 @@ export function PlaceAutocompleteInput({
                 if (!locality) locality = c.long_name;
               } else if (c.types.includes('locality')) {
                 city = c.long_name;
+              } else if (c.types.includes('administrative_area_level_2')) {
+                if (!district) district = c.long_name;
               } else if (c.types.includes('administrative_area_level_1')) {
                 state = c.long_name;
               } else if (c.types.includes('postal_code')) {
@@ -195,6 +202,7 @@ export function PlaceAutocompleteInput({
               lng: loc.lng(),
               locality,
               city,
+              district,
               state,
               postalCode,
               label: [locality, city].filter(Boolean).join(', ') || s.main,

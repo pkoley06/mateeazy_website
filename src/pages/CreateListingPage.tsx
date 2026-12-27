@@ -82,6 +82,7 @@ export function CreateListingPage() {
   const [locating, setLocating] = useState(false);
   const [localityName, setLocalityName] = useState('');
   const [city, setCity] = useState('');
+  const [district, setDistrict] = useState('');
   const [stateName, setStateName] = useState('');
   const [postalCode, setPostalCode] = useState('');
 
@@ -96,6 +97,7 @@ export function CreateListingPage() {
   const [kitchenType, setKitchenType] = useState<'SHARED' | 'PRIVATE'>('SHARED');
   const [washroomType, setWashroomType] = useState<'SHARED' | 'PRIVATE'>('SHARED');
   const [genderPreference, setGenderPreference] = useState<GenderPreference>('ALL');
+  const [coupleFriendly, setCoupleFriendly] = useState(false);
   const [hostResidency, setHostResidency] = useState<HostResidency | null>(null);
   // Set once Continue has been refused: fields then show what is missing.
   const [showErrors, setShowErrors] = useState(false);
@@ -126,6 +128,7 @@ export function CreateListingPage() {
         }
         setLocalityName(l.localityName || '');
         setCity(l.city || '');
+        setDistrict(l.district || '');
         setStateName(l.stateName || '');
         setPostalCode(l.postalCode || '');
         setTitle(l.title || '');
@@ -137,6 +140,7 @@ export function CreateListingPage() {
         if (l.kitchenType) setKitchenType(l.kitchenType);
         if (l.washroomType) setWashroomType(l.washroomType);
         setGenderPreference(l.genderPreference || 'ALL');
+        setCoupleFriendly(Boolean(l.coupleFriendly || l.genderPreference === 'COUPLE_ONLY'));
         setHouseRules(l.houseRules || []);
         setDescription(l.description || '');
         setIsAvailable(l.isAvailable);
@@ -223,6 +227,7 @@ export function CreateListingPage() {
     if (rev) {
       if (rev.locality) setLocalityName(rev.locality);
       if (rev.city) setCity(rev.city);
+      if (rev.district) setDistrict(rev.district);
       if (rev.state) setStateName(rev.state);
       if (rev.postalCode) setPostalCode(rev.postalCode);
     }
@@ -321,6 +326,7 @@ export function CreateListingPage() {
         longitude,
         localityName: localityName.trim(),
         city: city.trim(),
+        ...(district.trim() ? { district: district.trim() } : {}),
         ...(stateName.trim() ? { stateName: stateName.trim() } : {}),
         ...(postalCode.trim() ? { postalCode: postalCode.trim() } : {}),
         ...(description.trim() ? { description: description.trim() } : {}),
@@ -331,6 +337,7 @@ export function CreateListingPage() {
         amenities,
         houseRules,
         genderPreference,
+        coupleFriendly: genderPreference === 'COUPLE_ONLY' || coupleFriendly,
         kitchenType,
         washroomType,
         ...(isEdit ? { isAvailable } : {}),
@@ -619,6 +626,7 @@ export function CreateListingPage() {
                 setHasGps(true);
                 if (place.locality) setLocalityName(place.locality);
                 if (place.city) setCity(place.city);
+                if (place.district) setDistrict(place.district);
                 if (place.state) setStateName(place.state);
                 if (place.postalCode) setPostalCode(place.postalCode);
                 showToast(`Pinned ${place.label}`, 'success');
@@ -879,7 +887,10 @@ export function CreateListingPage() {
                     key={v}
                     type="button"
                     className={`chip ${genderPreference === v ? 'active' : ''}`}
-                    onClick={() => setGenderPreference(v)}
+                    onClick={() => {
+                      setGenderPreference(v);
+                      if (v === 'COUPLE_ONLY') setCoupleFriendly(true);
+                    }}
                   >
                     {v === 'ALL' ? 'Open to all genders' : GENDER_TAG[v]}
                   </button>
@@ -887,11 +898,42 @@ export function CreateListingPage() {
               </div>
               <p style={{ margin: '8px 0 0', fontSize: 12, color: 'var(--muted)' }}>
                 {genderPreference === 'FAMILY'
-                  ? 'Only families can apply. Single people, and unmarried people living together, will not see this room.'
+                  ? 'Only families can apply. Single people will not see this room.'
+                  : genderPreference === 'COUPLE_ONLY'
+                  ? 'Only couples can apply. Couple friendly is automatically turned on.'
                   : genderPreference === 'ALL'
                   ? 'Everyone can see and apply.'
                   : 'Only people of this gender will see this room.'}
               </p>
+
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  marginTop: 12,
+                  padding: '10px 12px',
+                  borderRadius: 12,
+                  background: 'var(--input-fill)',
+                  border: '1px solid var(--border)',
+                  cursor: genderPreference === 'COUPLE_ONLY' ? 'not-allowed' : 'pointer',
+                  fontSize: 13,
+                  fontWeight: 600,
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={genderPreference === 'COUPLE_ONLY' || coupleFriendly}
+                  disabled={genderPreference === 'COUPLE_ONLY'}
+                  onChange={(e) => setCoupleFriendly(e.target.checked)}
+                />
+                <span>Couple friendly</span>
+                {genderPreference === 'COUPLE_ONLY' && (
+                  <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--muted)', marginLeft: 'auto' }}>
+                    Required for Couple only
+                  </span>
+                )}
+              </label>
             </div>
 
             <div ref={residencyRef}>
@@ -989,6 +1031,9 @@ export function CreateListingPage() {
                   <span className="chip">{kitchenType === 'PRIVATE' ? 'Private kitchen' : 'Shared kitchen'}</span>
                   <span className="chip">{washroomType === 'PRIVATE' ? 'Private washroom' : 'Shared washroom'}</span>
                   <span className="chip coral">{GENDER_TAG[genderPreference]}</span>
+                  {(genderPreference === 'COUPLE_ONLY' || coupleFriendly) && (
+                    <span className="chip coral">Couple friendly</span>
+                  )}
                   {hostResidency && (
                     <span className="chip gold">{HOST_RESIDENCY[hostResidency].cardTag}</span>
                   )}

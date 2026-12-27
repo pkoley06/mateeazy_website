@@ -28,15 +28,22 @@ import {
 } from '../utils/roomFit';
 import { Avatar } from '../components/Avatar';
 
-export function RoomDetailPage() {
-  const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
-  const location = useLocation();
+export function RoomDetailContent({
+  id,
+  passedCard,
+  inSheet = false,
+  onBack,
+  scrollToComments = false,
+}: {
+  id: string;
+  passedCard?: DiscoveryCard;
+  inSheet?: boolean;
+  onBack?: () => void;
+  scrollToComments?: boolean;
+}) {
   const { userId, profile } = useAuth();
   const { showToast } = useToast();
   const { start: startChat, starting } = useStartChat();
-
-  const passedCard = (location.state as { card?: DiscoveryCard } | null)?.card;
 
   const [listing, setListing] = useState<ListingDetail | null>(null);
   const [comments, setComments] = useState<CommentItem[]>([]);
@@ -71,20 +78,11 @@ export function RoomDetailPage() {
     void loadData();
   }, [loadData]);
 
-  // The card's comment button lands here, on the thread.
   useEffect(() => {
-    if (listing && location.hash === '#comments') {
+    if (listing && scrollToComments) {
       document.getElementById('comments')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
-  }, [listing, location.hash]);
-
-  const handleBack = () => {
-    if (window.history.length > 2) {
-      navigate(-1);
-    } else {
-      navigate('/home');
-    }
-  };
+  }, [listing, scrollToComments]);
 
   const handleShare = async () => {
     if (!id || !listing) return;
@@ -131,15 +129,16 @@ export function RoomDetailPage() {
         <p style={{ color: 'var(--muted)' }}>
           It may have been taken or removed by the host.
         </p>
-        <Link to="/home" className="btn-primary" style={{ marginTop: 12 }}>
-          Browse rooms
-        </Link>
+        {!inSheet && (
+          <Link to="/home" className="btn-primary" style={{ marginTop: 12 }}>
+            Browse rooms
+          </Link>
+        )}
       </div>
     );
   }
 
   const isOwn = listing.hostUserId === userId;
-  // No match % unless the lister lives there: otherwise it is Home fit.
   const matchApplies = listing.matchApplies ?? true;
   const matchPercentage = matchApplies
     ? listing.matchPercentage ?? passedCard?.matchPercentage ?? null
@@ -147,6 +146,9 @@ export function RoomDetailPage() {
   const residency = listing.hostResidency ? HOST_RESIDENCY[listing.hostResidency] : null;
   const notForYou = !isOwn && !roomAdmits(listing.genderPreference, profile);
   const posted = listedAgo(listing.createdAt ?? passedCard?.createdAt);
+  const isCoupleFriendly = Boolean(
+    listing.coupleFriendly || listing.genderPreference === 'COUPLE_ONLY'
+  );
 
   return (
     <div style={{ maxWidth: 780, margin: '0 auto' }}>
@@ -154,15 +156,17 @@ export function RoomDetailPage() {
       <div
         style={{
           display: 'flex',
-          justifyContent: 'space-between',
+          justifyContent: inSheet ? 'flex-end' : 'space-between',
           alignItems: 'center',
           marginBottom: 14,
         }}
       >
-        <button type="button" className="btn-ghost" onClick={handleBack}>
-          <ArrowLeft size={18} />
-          <span>Back</span>
-        </button>
+        {!inSheet && onBack && (
+          <button type="button" className="btn-ghost" onClick={onBack}>
+            <ArrowLeft size={18} />
+            <span>Back</span>
+          </button>
+        )}
 
         <div style={{ display: 'flex', gap: 8 }}>
           <button
@@ -201,7 +205,7 @@ export function RoomDetailPage() {
         <ConfirmResidencyCard listingId={listing.id} onSaved={(l) => setListing(l)} />
       )}
 
-      {/* Main Details Card (matching room.jpg) */}
+      {/* Main Details Card */}
       <div className="card" style={{ padding: 24, marginTop: 16 }}>
         {!isOwn && matchApplies && matchPercentage != null && (
           <div style={{ marginBottom: 12 }}>
@@ -239,11 +243,14 @@ export function RoomDetailPage() {
             {GENDER_TAG[listing.genderPreference]}
             {notForYou ? ' · not open to you' : ''}
           </span>
+          {isCoupleFriendly && (
+            <span className="chip coral">Couple friendly</span>
+          )}
           {!matchApplies && residency && <span className="chip gold">{residency.roomTag}</span>}
           {posted && <span className="chip">{posted}</span>}
         </div>
 
-        {/* Side-by-side Rent & Availability Tiles (matching room.jpg) */}
+        {/* Rent & Availability Tiles */}
         <div
           style={{
             display: 'grid',
@@ -360,7 +367,9 @@ export function RoomDetailPage() {
           to={`/users/${listing.hostUserId}`}
           style={{ display: 'flex', alignItems: 'center', gap: 12 }}
         >
-          <Avatar src={listing.hostAvatarUrl} name={listing.hostName || 'Host'}
+          <Avatar
+            src={listing.hostAvatarUrl}
+            name={listing.hostName || 'Host'}
             style={{
               width: 52,
               height: 52,
@@ -430,5 +439,31 @@ export function RoomDetailPage() {
         />
       </div>
     </div>
+  );
+}
+
+export function RoomDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const passedCard = (location.state as { card?: DiscoveryCard } | null)?.card;
+
+  if (!id) return null;
+
+  const handleBack = () => {
+    if (window.history.length > 2) {
+      navigate(-1);
+    } else {
+      navigate('/home');
+    }
+  };
+
+  return (
+    <RoomDetailContent
+      id={id}
+      passedCard={passedCard}
+      onBack={handleBack}
+      scrollToComments={location.hash === '#comments'}
+    />
   );
 }

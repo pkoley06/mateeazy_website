@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   SlidersHorizontal,
@@ -7,6 +7,7 @@ import {
   LocateFixed,
   Briefcase,
   ArrowRight,
+  Globe,
 } from 'lucide-react';
 import { discoveryApi, userApi, type DiscoveryParams } from '../api/endpoints';
 import type { DiscoveryCard } from '../types/api';
@@ -16,23 +17,25 @@ import { FilterModal } from '../components/FilterModal';
 import { RoomFinderModal } from '../components/RoomFinderModal';
 import { PlaceAutocompleteInput } from '../components/PlaceAutocompleteInput';
 import { RoomCard } from '../components/RoomCard';
+import { RoomDetailSheet } from '../components/RoomDetailSheet';
 import { Avatar } from '../components/Avatar';
+import { reverseGeocode } from '../utils/googleMaps';
+import { useBranding } from '../context/BrandingContext';
 
 const SAVED_LOC_KEY = 'mateeazy_last_location';
 const VIEW_KEY = 'mateeazy_discover_view';
 
 type DiscoverTab = 'ALL' | 'ROOMS' | 'FLATMATES';
 
-/**
- * The last feed and where the reader was in it. Opening a room unmounts this
- * page; without this, coming back refetched the list and started at the top.
- */
-const FEED_FRESH_MS = 5 * 60 * 1000;
-let feedCache: { key: string; cards: DiscoveryCard[]; scrollY: number; at: number } | null = null;
-const feedKey = (filters: DiscoveryParams, c: { lat: number; lng: number }) =>
-  JSON.stringify([filters, c.lat, c.lng]);
+interface ActiveLoc {
+  mode: 'INDIA' | 'CITY_FIRST';
+  lat?: number;
+  lng?: number;
+  city?: string;
+  label: string;
+  hasSaved: boolean;
+}
 
-/** Filters and tab survive opening a room and coming back (this browser tab only). */
 function getSavedView(): { tab?: DiscoverTab; filters?: DiscoveryParams } {
   try {
     return JSON.parse(sessionStorage.getItem(VIEW_KEY) || '{}');
@@ -41,16 +44,24 @@ function getSavedView(): { tab?: DiscoverTab; filters?: DiscoveryParams } {
   }
 }
 
-function getInitialLocation(): { lat: number; lng: number; label: string; hasSaved: boolean } {
+function getInitialLocation(): ActiveLoc {
   try {
     const raw = localStorage.getItem(SAVED_LOC_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as { lat?: number; lng?: number; label?: string };
+      const parsed = JSON.parse(raw) as {
+        lat?: number;
+        lng?: number;
+        city?: string;
+        label?: string;
+      };
       if (typeof parsed.lat === 'number' && typeof parsed.lng === 'number') {
+        const city = parsed.city || (parsed.label ? parsed.label.split(',').pop()?.trim() : '');
         return {
+          mode: 'CITY_FIRST',
           lat: parsed.lat,
           lng: parsed.lng,
-          label: parsed.label || 'Current location',
+          city: city || undefined,
+          label: parsed.label || city || 'Near you',
           hasSaved: true,
         };
       }
@@ -58,42 +69,37 @@ function getInitialLocation(): { lat: number; lng: number; label: string; hasSav
   } catch {
     // ignore
   }
-  return { lat: 22.5726, lng: 88.3639, label: 'Search city or area...', hasSaved: false };
+  return { mode: 'INDIA', label: 'India', hasSaved: false };
 }
 
 export function DiscoverPage() {
   const { profile } = useAuth();
+  const { googleMapsApiKey } = useBranding();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
 
-  const initialLoc = getInitialLocation();
-  const savedView0 = getSavedView();
-  const startKey = feedKey(savedView0.filters ?? { radiusKm: 50, sortBy: 'DISTANCE' }, { lat: initialLoc.lat, lng: initialLoc.lng });
-  const restored = feedCache && feedCache.key === startKey ? feedCache : null;
-  const [cards, setCards] = useState<DiscoveryCard[]>(restored?.cards ?? []);
-  const [loading, setLoading] = useState(!restored);
-  const restoreScroll = useRef<number | null>(restored ? restored.scrollY : null);
-  const servedFromCache = useRef(Boolean(restored && Date.now() - restored.at < FEED_FRESH_MS));
+  const initialLoc = useState(getInitialLocation)[0];
+  const savedView = useState(getSavedView)[0];
+
+  const [cards, setCards] = useState<DiscoveryCard[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
   const [geoReady, setGeoReady] = useState(initialLoc.hasSaved);
   const [showFilters, setShowFilters] = useState(false);
-  // After "What brings you here?" and the habits, the search area opens here.
+  const [selectedRoom, setSelectedRoom] = useState<DiscoveryCard | null>(null);
   const [showRoomFinder, setShowRoomFinder] = useState(
     Boolean((location.state as { openFinder?: boolean } | null)?.openFinder)
   );
-  const savedView = useState(getSavedView)[0];
   const [tab, setTab] = useState<DiscoverTab>(savedView.tab ?? 'ALL');
-  const [coords, setCoords] = useState<{ lat: number; lng: number }>({
-    lat: initialLoc.lat,
-    lng: initialLoc.lng,
-  });
-  const [areaLabel, setAreaLabel] = useState(
-    initialLoc.hasSaved ? initialLoc.label : ''
+  const [activeLoc, setActiveLoc] = useState<ActiveLoc>(initialLoc);
+  const [filters, setFilters] = useState<DiscoveryParams>(
+    savedView.filters ?? { sortBy: 'DISTANCE' }
   );
 
-  const [filters, setFilters] = useState<DiscoveryParams>(
-    savedView.filters ?? { radiusKm: 50, sortBy: 'DISTANCE' }
-  );
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     try {
@@ -103,18 +109,64 @@ export function DiscoverPage() {
     }
   }, [tab, filters]);
 
-  const saveLocation = (lat: number, lng: number, label: string) => {
-    setCoords({ lat, lng });
-    setAreaLabel(label);
+  const saveLocation = useCallback((lat: number, lng: number, label: string, city?: string) => {
+    const resolvedCity = city || label.split(',').pop()?.trim() || undefined;
+    setActiveLoc({
+      mode: 'CITY_FIRST',
+      lat,
+      lng,
+      city: resolvedCity,
+      label,
+      hasSaved: true,
+    });
     try {
-      localStorage.setItem(SAVED_LOC_KEY, JSON.stringify({ lat, lng, label }));
+      localStorage.setItem(
+        SAVED_LOC_KEY,
+        JSON.stringify({ lat, lng, city: resolvedCity, label })
+      );
     } catch {
       // ignore
     }
-  };
+  }, []);
 
-  // Only the very first visit asks where you are. After that the area you
-  // searched (or chose with the locate button) stays put when you come back.
+  const useIndiaMode = useCallback(() => {
+    setActiveLoc({ mode: 'INDIA', label: 'India', hasSaved: false });
+    try {
+      localStorage.removeItem(SAVED_LOC_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const requestGpsLocation = useCallback(
+    async (notify = false) => {
+      if (!navigator.geolocation) {
+        if (notify) showToast('Location is unavailable in this browser', 'info');
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          const rev = await reverseGeocode(lat, lng, googleMapsApiKey).catch(() => null);
+          const city = rev?.city || rev?.district || '';
+          const label = rev?.city || rev?.label || 'Near you';
+          saveLocation(lat, lng, label, city || undefined);
+          userApi.updateLocation(lat, lng, rev?.locality || city || undefined).catch(() => {});
+          if (notify) showToast(`Showing rooms in ${label}`, 'success');
+        },
+        () => {
+          if (notify) {
+            showToast('Location permission denied — showing listings across India', 'info');
+          }
+        },
+        { timeout: 5000, maximumAge: 60000 }
+      );
+    },
+    [googleMapsApiKey, saveLocation, showToast]
+  );
+
+  // On first visit without a saved location, try GPS briefly; if denied/unavailable, stay on "India" mixed feed.
   useEffect(() => {
     if (initialLoc.hasSaved) return;
     if (!navigator.geolocation) {
@@ -128,47 +180,64 @@ export function DiscoverPage() {
         setGeoReady(true);
       }
     };
-    const fallbackTimer = setTimeout(finish, 2000);
-
+    const timer = setTimeout(finish, 2000);
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        clearTimeout(fallbackTimer);
+      async (pos) => {
+        clearTimeout(timer);
         const lat = pos.coords.latitude;
         const lng = pos.coords.longitude;
-        saveLocation(lat, lng, areaLabel || 'Near you');
-        userApi.updateLocation(lat, lng).catch(() => {});
+        const rev = await reverseGeocode(lat, lng, googleMapsApiKey).catch(() => null);
+        const city = rev?.city || rev?.district || '';
+        saveLocation(lat, lng, rev?.city || rev?.label || 'Near you', city || undefined);
+        userApi.updateLocation(lat, lng, rev?.locality || city || undefined).catch(() => {});
         finish();
       },
       () => {
-        clearTimeout(fallbackTimer);
+        clearTimeout(timer);
         finish();
       },
       { timeout: 2500, maximumAge: 60000 }
     );
-
-    return () => clearTimeout(fallbackTimer);
+    return () => clearTimeout(timer);
   }, []);
+
+  const buildQueryParams = useCallback(
+    (cursor?: string): DiscoveryParams => {
+      const base: DiscoveryParams = {
+        ...filters,
+        listingType:
+          tab === 'ROOMS'
+            ? 'HAVE_ROOM'
+            : tab === 'FLATMATES'
+            ? 'NEED_ROOM'
+            : filters.listingType,
+        size: 20,
+        cursor,
+      };
+      if (activeLoc.mode === 'INDIA' || (!activeLoc.lat && !activeLoc.city)) {
+        return { ...base, mode: 'INDIA', lat: undefined, lng: undefined, city: undefined };
+      }
+      return {
+        ...base,
+        mode: 'CITY_FIRST',
+        city: activeLoc.city || activeLoc.label,
+        lat: activeLoc.lat,
+        lng: activeLoc.lng,
+      };
+    },
+    [filters, tab, activeLoc]
+  );
 
   const loadFeed = useCallback(async () => {
     if (!geoReady) return;
-    // Back from a room: the list on screen is the one to keep.
-    if (servedFromCache.current) {
-      servedFromCache.current = false;
-      return;
-    }
-    // A cached list is shown while a stale one refreshes quietly.
-    const quiet = feedCache?.key === feedKey(filters, coords);
-    if (!quiet) setLoading(true);
+    setLoading(true);
+    setNextCursor(null);
+    setHasMore(false);
     try {
-      const res = await discoveryApi.getFeed({
-        ...filters,
-        lat: coords.lat,
-        lng: coords.lng,
-        size: 40,
-      });
+      const res = await discoveryApi.getFeed(buildQueryParams());
       setCards(res.content || []);
-      feedCache = { key: feedKey(filters, coords), cards: res.content || [], scrollY: 0, at: Date.now() };
-      restoreScroll.current = null;
+      setNextCursor(res.nextCursor ?? null);
+      setHasMore(Boolean(res.hasMore && res.nextCursor));
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'Could not load discovery feed',
@@ -177,39 +246,62 @@ export function DiscoverPage() {
     } finally {
       setLoading(false);
     }
-  }, [filters, coords, geoReady, showToast]);
+  }, [geoReady, buildQueryParams, showToast]);
+
+  const loadMore = useCallback(async () => {
+    if (!hasMore || !nextCursor || loadingMore || loading) return;
+    setLoadingMore(true);
+    try {
+      const res = await discoveryApi.getFeed(buildQueryParams(nextCursor));
+      const incoming = res.content || [];
+      setCards((prev) => {
+        const seen = new Set(prev.map((c) => c.listingId || `seeker-${c.hostUserId}`));
+        const deduped = incoming.filter((c) => !seen.has(c.listingId || `seeker-${c.hostUserId}`));
+        return [...prev, ...deduped];
+      });
+      setNextCursor(res.nextCursor ?? null);
+      setHasMore(Boolean(res.hasMore && res.nextCursor));
+    } catch {
+      // keep existing cards
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [hasMore, nextCursor, loadingMore, loading, buildQueryParams]);
 
   useEffect(() => {
     void loadFeed();
   }, [loadFeed]);
 
-  // Keep the cache in step with likes made on the cards, and remember the scroll.
+  // Endless scroll sentinel
   useEffect(() => {
-    if (feedCache && feedCache.key === feedKey(filters, coords)) feedCache.cards = cards;
-  }, [cards, filters, coords]);
-  useEffect(() => {
-    const onScroll = () => {
-      if (feedCache) feedCache.scrollY = window.scrollY;
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
-  useLayoutEffect(() => {
-    if (restoreScroll.current !== null && !loading && cards.length > 0) {
-      window.scrollTo(0, restoreScroll.current);
-      restoreScroll.current = null;
-    }
-  }, [loading, cards]);
+    const el = sentinelRef.current;
+    if (!el || !hasMore || loading) return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          void loadMore();
+        }
+      },
+      { rootMargin: '400px' }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [hasMore, loading, loadMore]);
 
-  const visibleCards = cards.filter((c) => {
-    if (tab === 'ROOMS') return Boolean(c.listingId);
-    if (tab === 'FLATMATES') return !c.listingId;
-    return true;
-  });
+  const activeFilterCount = [
+    filters.coupleFriendly,
+    filters.genderPreference,
+    filters.maxRent,
+    filters.roomType,
+    filters.listingType,
+  ].filter(Boolean).length;
+
+  const isIndiaMode = activeLoc.mode === 'INDIA';
+  const searchedCityLabel = activeLoc.city || activeLoc.label;
 
   return (
     <div>
-      {/* App Hero Header (matching discover.jpg) */}
+      {/* Hero Header */}
       <div
         style={{
           display: 'flex',
@@ -244,7 +336,7 @@ export function DiscoverPage() {
       </div>
 
       {/* Location Search Pill + Filter Icon Button */}
-      <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 16 }}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12 }}>
         <div
           style={{
             flex: 1,
@@ -258,26 +350,31 @@ export function DiscoverPage() {
             boxShadow: 'var(--shadow-sm)',
           }}
         >
-          <MapPin size={18} color="var(--coral)" style={{ flexShrink: 0 }} />
+          {isIndiaMode ? (
+            <Globe size={18} color="var(--coral)" style={{ flexShrink: 0 }} />
+          ) : (
+            <MapPin size={18} color="var(--coral)" style={{ flexShrink: 0 }} />
+          )}
           <PlaceAutocompleteInput
-            placeholder={areaLabel ? `${areaLabel} · search city or area` : 'Search city or area (e.g. Indiranagar, Bengaluru)'}
+            placeholder={
+              isIndiaMode
+                ? 'India · search a city or area'
+                : `${activeLoc.label} · search another city`
+            }
             className="input-well"
             onSelect={(place) => {
-              saveLocation(place.lat, place.lng, place.label);
-              showToast(`Showing matches near ${place.label}`, 'success');
+              const city = place.city || place.district || place.locality || place.label;
+              saveLocation(place.lat, place.lng, place.label, city);
+              showToast(`Showing matches in ${city}`, 'success');
             }}
           />
           <button
             type="button"
-            onClick={() => {
-              navigator.geolocation?.getCurrentPosition((pos) => {
-                saveLocation(pos.coords.latitude, pos.coords.longitude, 'Near you');
-                showToast('Location updated', 'success');
-              });
-            }}
+            onClick={() => void requestGpsLocation(true)}
             className="btn-ghost"
             style={{ padding: 6 }}
             title="Use current GPS"
+            aria-label="Use current location"
           >
             <LocateFixed size={16} color="var(--muted)" />
           </button>
@@ -286,51 +383,91 @@ export function DiscoverPage() {
         <button
           type="button"
           className="icon-circle-btn"
-          style={{ width: 46, height: 46 }}
+          style={{ width: 46, height: 46, position: 'relative' }}
           onClick={() => setShowFilters(true)}
           aria-label="Filters"
           title="Filters"
         >
           <SlidersHorizontal size={18} />
+          {activeFilterCount > 0 && (
+            <span className="nav-badge floating" style={{ top: -2, right: -2 }}>
+              {activeFilterCount}
+            </span>
+          )}
         </button>
       </div>
 
-      {/* Category Pill Tabs (All | Rooms | Flatmates) + Nearby Count */}
+      {/* Subtle India location CTA banner (non-blocking) */}
+      {isIndiaMode && (
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            padding: '8px 14px',
+            marginBottom: 14,
+            borderRadius: 14,
+            background: 'var(--surface-alt)',
+            fontSize: 13,
+            color: 'var(--muted)',
+          }}
+        >
+          <span>
+            Showing listings across <strong style={{ color: 'var(--text)' }}>India</strong>. Search a city or enable location for nearby rooms first.
+          </span>
+          <button
+            type="button"
+            className="chip coral"
+            style={{ cursor: 'pointer' }}
+            onClick={() => void requestGpsLocation(true)}
+          >
+            <LocateFixed size={13} />
+            Enable location
+          </button>
+        </div>
+      )}
+
+      {/* Category Pill Tabs (All | Rooms | Flatmates) — No result count in header */}
       <div
         style={{
           display: 'flex',
-          justifyContent: 'space-between',
           alignItems: 'center',
-          gap: 12,
+          gap: 8,
           marginBottom: 18,
           flexWrap: 'wrap',
         }}
       >
-        <div style={{ display: 'flex', gap: 8 }}>
-          {(
-            [
-              ['ALL', 'All'],
-              ['ROOMS', 'Rooms'],
-              ['FLATMATES', 'Flatmates'],
-            ] as const
-          ).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              className={`chip ${tab === k ? 'active' : ''}`}
-              style={{ padding: '8px 18px', fontSize: 13 }}
-              onClick={() => setTab(k)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        {(
+          [
+            ['ALL', 'All'],
+            ['ROOMS', 'Rooms'],
+            ['FLATMATES', 'Flatmates'],
+          ] as const
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            className={`chip ${tab === k ? 'active' : ''}`}
+            style={{ padding: '8px 18px', fontSize: 13 }}
+            onClick={() => setTab(k)}
+          >
+            {label}
+          </button>
+        ))}
 
-        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--muted)' }}>
-          {loading || !geoReady
-            ? 'Finding matches...'
-            : `${visibleCards.length} nearby · ${filters.radiusKm ?? 50} km`}
-        </span>
+        {!isIndiaMode && (
+          <button
+            type="button"
+            className="chip"
+            style={{ marginLeft: 'auto', cursor: 'pointer' }}
+            onClick={useIndiaMode}
+          >
+            <Globe size={13} />
+            Explore all India
+          </button>
+        )}
       </div>
 
       {/* Feed Grid */}
@@ -353,161 +490,197 @@ export function DiscoverPage() {
             </div>
           ))}
         </div>
-      ) : visibleCards.length === 0 ? (
+      ) : cards.length === 0 ? (
         <div className="card" style={{ padding: 40, textAlign: 'center' }}>
-          <h3 style={{ fontSize: 22, marginBottom: 8 }}>No matches nearby yet</h3>
+          <h3 style={{ fontSize: 22, marginBottom: 8 }}>No matches found</h3>
           <p style={{ color: 'var(--muted)', fontSize: 14, marginBottom: 20 }}>
-            Try searching another area above, increasing your search radius, or adjusting filters.
+            Try adjusting your filters or exploring listings across India.
           </p>
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={() => setShowFilters(true)}
-          >
-            Adjust filters
-          </button>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button type="button" className="btn-primary" onClick={() => setShowFilters(true)}>
+              Adjust filters
+            </button>
+            {!isIndiaMode && (
+              <button type="button" className="btn-secondary" onClick={useIndiaMode}>
+                Show India
+              </button>
+            )}
+          </div>
         </div>
       ) : (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(295px, 1fr))',
-            gap: 18,
-            alignItems: 'start',
-          }}
-        >
-          {visibleCards.map((card, idx) => {
-            const isRoom = Boolean(card.listingId);
+        <>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(295px, 1fr))',
+              gap: 18,
+              alignItems: 'start',
+            }}
+          >
+            {cards.map((card, idx) => {
+              const prevTier = idx > 0 ? cards[idx - 1].tier : null;
+              const showTierDivider =
+                !isIndiaMode &&
+                card.tier === 2 &&
+                prevTier === 1;
 
-            if (!isRoom) {
-              // Flatmate / Seeker Card (profile-first, distinct from room cards)
+              const isRoom = Boolean(card.listingId);
+
               return (
-                <article
-                  key={`seeker-${card.hostUserId}-${idx}`}
-                  className="card card-interactive"
-                  style={{
-                    padding: 18,
-                    cursor: 'pointer',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 12,
-                  }}
-                  onClick={() => navigate(`/users/${card.hostUserId}`)}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                    <Avatar src={card.avatarUrl} name={card.hostName}
+                <Fragment key={isRoom ? card.listingId! : `seeker-${card.hostUserId}-${idx}`}>
+                  {showTierDivider && (
+                    <div
                       style={{
-                        width: 60,
-                        height: 60,
-                        borderRadius: '50%',
-                        objectFit: 'cover',
-                        flexShrink: 0,
-                        border: '2px solid var(--coral)',
+                        gridColumn: '1 / -1',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 12,
+                        margin: '10px 0 4px',
+                        color: 'var(--muted)',
+                        fontSize: 13,
+                        fontWeight: 600,
                       }}
-                    />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                        <h3
-                          style={{
-                            fontSize: 17,
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                          }}
-                        >
-                          {card.hostName}, {card.hostAge}
-                        </h3>
-                        {card.matchPercentage != null && (
-                          <span className="chip gold" style={{ flexShrink: 0 }}>
-                            {Math.round(card.matchPercentage)}% match
-                          </span>
-                        )}
-                      </div>
-                      {card.occupationTitle && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
-                          <Briefcase size={12} />
-                          <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {card.occupationTitle}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                    <span className="chip coral" style={{ fontSize: 11 }}>
-                      {card.seekerGoal === 'MATE' ? 'Needs a mate' : 'Needs a room'}
-                    </span>
-                    {card.rentAmount != null && (
-                      <strong style={{ fontSize: 14 }}>
-                        Budget ₹{card.rentAmount.toLocaleString('en-IN')}/mo
-                      </strong>
-                    )}
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, color: 'var(--muted)' }}>
-                    <MapPin size={13} />
-                    <span>
-                      {card.localityName}
-                      {card.distanceKm != null ? ` · ${card.distanceKm.toFixed(1)} km` : ''}
-                    </span>
-                  </div>
-
-                  {card.compatibilityHighlights.length > 0 && (
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {card.compatibilityHighlights.slice(0, 3).map((h) => (
-                        <span key={h} className="chip" style={{ fontSize: 11 }}>
-                          {h}
-                        </span>
-                      ))}
+                    >
+                      <span style={{ flex: 1, height: 1, background: 'var(--border)' }} />
+                      <span>More rooms outside {searchedCityLabel}</span>
+                      <span style={{ flex: 1, height: 1, background: 'var(--border)' }} />
                     </div>
                   )}
 
-                  <div
-                    style={{
-                      paddingTop: 10,
-                      borderTop: '1px solid var(--border)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      fontSize: 12,
-                      fontWeight: 600,
-                      color: 'var(--coral)',
-                    }}
-                  >
-                    <span>View flatmate profile</span>
-                    <ArrowRight size={14} />
-                  </div>
-                </article>
-              );
-            }
+                  {!isRoom ? (
+                    <article
+                      className="card card-interactive"
+                      style={{
+                        padding: 18,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 12,
+                      }}
+                      onClick={() => navigate(`/users/${card.hostUserId}`)}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                        <Avatar
+                          src={card.avatarUrl}
+                          name={card.hostName}
+                          style={{
+                            width: 60,
+                            height: 60,
+                            borderRadius: '50%',
+                            objectFit: 'cover',
+                            flexShrink: 0,
+                            border: '2px solid var(--coral)',
+                          }}
+                        />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                            <h3
+                              style={{
+                                fontSize: 17,
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                              }}
+                            >
+                              {card.hostName}, {card.hostAge}
+                            </h3>
+                            {card.matchPercentage != null && (
+                              <span className="chip gold" style={{ flexShrink: 0 }}>
+                                {Math.round(card.matchPercentage)}% match
+                              </span>
+                            )}
+                          </div>
+                          {card.occupationTitle && (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
+                              <Briefcase size={12} />
+                              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {card.occupationTitle}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
 
-            return (
-              <RoomCard
-                key={card.listingId!}
-                card={card}
-                onClick={() =>
-                  navigate(`/discover/room/${card.listingId}`, {
-                    state: { card },
-                  })
-                }
-                onLikeChange={(liked) =>
-                  setCards((prev) =>
-                    prev.map((c) =>
-                      c.listingId === card.listingId
-                        ? {
-                            ...c,
-                            likedByMe: liked,
-                            likesCount: Math.max(0, (c.likesCount ?? 0) + (liked ? 1 : -1)),
-                          }
-                        : c
-                    )
-                  )
-                }
-              />
-            );
-          })}
-        </div>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <span className="chip coral" style={{ fontSize: 11 }}>
+                          {card.seekerGoal === 'MATE' ? 'Needs a mate' : 'Needs a room'}
+                        </span>
+                        {card.rentAmount != null && (
+                          <strong style={{ fontSize: 14 }}>
+                            Budget ₹{card.rentAmount.toLocaleString('en-IN')}/mo
+                          </strong>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, color: 'var(--muted)' }}>
+                        <MapPin size={13} />
+                        <span>
+                          {card.localityName}
+                          {!isIndiaMode && card.distanceKm != null && card.distanceKm > 0
+                            ? ` · ${card.distanceKm.toFixed(1)} km`
+                            : ''}
+                        </span>
+                      </div>
+
+                      {card.compatibilityHighlights.length > 0 && (
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {card.compatibilityHighlights.slice(0, 3).map((h) => (
+                            <span key={h} className="chip" style={{ fontSize: 11 }}>
+                              {h}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      <div
+                        style={{
+                          paddingTop: 10,
+                          borderTop: '1px solid var(--border)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          fontSize: 12,
+                          fontWeight: 600,
+                          color: 'var(--coral)',
+                        }}
+                      >
+                        <span>View flatmate profile</span>
+                        <ArrowRight size={14} />
+                      </div>
+                    </article>
+                  ) : (
+                    <RoomCard
+                      card={card}
+                      showDistance={!isIndiaMode}
+                      onClick={() => setSelectedRoom(card)}
+                      onLikeChange={(liked) =>
+                        setCards((prev) =>
+                          prev.map((c) =>
+                            c.listingId === card.listingId
+                              ? {
+                                  ...c,
+                                  likedByMe: liked,
+                                  likesCount: Math.max(0, (c.likesCount ?? 0) + (liked ? 1 : -1)),
+                                }
+                              : c
+                          )
+                        )
+                      }
+                    />
+                  )}
+                </Fragment>
+              );
+            })}
+          </div>
+
+          <div ref={sentinelRef} style={{ height: 48, display: 'grid', placeItems: 'center', marginTop: 16 }}>
+            {loadingMore && <div className="spinner" />}
+          </div>
+        </>
+      )}
+
+      {selectedRoom && (
+        <RoomDetailSheet card={selectedRoom} onClose={() => setSelectedRoom(null)} />
       )}
 
       {showFilters && (

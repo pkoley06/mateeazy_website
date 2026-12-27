@@ -739,3 +739,57 @@ img {
 .room-engage-btn.liked {
   color: var(--coral);
 }
+
+/* --------------------------------------------------- Expandable Room Sheet */
+.room-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(25, 14, 38, 0.52);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.room-sheet-panel {
+  width: 100%;
+  max-width: 820px;
+  background: var(--bg);
+  border-radius: 26px 26px 0 0;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition: height 260ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 220ms ease;
+}
+.room-sheet-panel.dragging {
+  transition: none;
+}
+.room-sheet-panel.expanded {
+  border-radius: 0;
+}
+.room-sheet-handle-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  padding: 10px 14px 8px;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+.room-sheet-handle-pill {
+  width: 44px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--border);
+}
+.room-sheet-body {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding: 14px 16px 32px;
+}

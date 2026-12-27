@@ -40,6 +40,7 @@ export const GENDER_TAG: Record<GenderPreference, string> = {
   NON_BINARY: 'Non-binary only',
   OTHER: 'Other genders only',
   FAMILY: 'Family only',
+  COUPLE_ONLY: 'Couple only',
 };
 
 /** What the lister can pick once "Open to all genders" is switched off. */
@@ -47,11 +48,12 @@ export const RESTRICTED_GENDERS: GenderPreference[] = [
   'MALE',
   'FEMALE',
   'FAMILY',
+  'COUPLE_ONLY',
   'NON_BINARY',
   'OTHER',
 ];
 
-/** What a seeker can filter rooms by: a gender, or "as a family". */
+/** What a seeker can filter rooms by: a gender, "as a family", or "as a couple". */
 export const SEEKER_GENDERS: [GenderPreference, string][] = [
   ['ALL', 'Everyone'],
   ['MALE', 'Male'],
@@ -59,6 +61,7 @@ export const SEEKER_GENDERS: [GenderPreference, string][] = [
   ['NON_BINARY', 'Non-binary'],
   ['OTHER', 'Other'],
   ['FAMILY', 'As a family'],
+  ['COUPLE_ONLY', 'As a couple'],
 ];
 
 const asPreference = (g: Gender): GenderPreference =>
@@ -70,10 +73,9 @@ export function roomAdmits(
   me: UserProfile | null
 ): boolean {
   if (!preference || preference === 'ALL' || !me) return true;
-  // Someone looking as a family is matched as a family, whatever their gender.
-  const viewer: GenderPreference =
-    me.roomFinderGender === 'FAMILY' ? 'FAMILY' : asPreference(me.gender);
-  return preference === viewer;
+  if (me.roomFinderGender === 'FAMILY') return preference === 'FAMILY';
+  if (me.roomFinderGender === 'COUPLE_ONLY') return preference === 'COUPLE_ONLY';
+  return preference === asPreference(me.gender);
 }
 
 export function listedAgo(createdAt?: string | null): string | null {
@@ -266,7 +268,9 @@ export function listingToCard(
     depositAmount: l.depositAmount,
     localityName: l.localityName,
     city: l.city,
+    district: l.district ?? null,
     genderPreference: l.genderPreference,
+    coupleFriendly: Boolean(l.coupleFriendly || l.genderPreference === 'COUPLE_ONLY'),
     distanceKm: 0,
     matchPercentage: matchApplies ? l.matchPercentage ?? null : null,
     compatibilityHighlights: matchApplies ? l.compatibilityHighlights ?? [] : [],

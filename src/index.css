@@ -740,27 +740,50 @@ img {
   color: var(--coral);
 }
 
-/* --------------------------------------------------- Expandable Room Sheet */
+/* --------------------------------------------------- Expandable Room Window */
 .room-sheet-backdrop {
   position: fixed;
   inset: 0;
   z-index: 70;
-  background: rgba(25, 14, 38, 0.52);
+  background: rgba(25, 14, 38, 0.56);
   backdrop-filter: blur(3px);
-  display: flex;
-  align-items: flex-end;
+}
+.room-sheet-float-close {
+  position: fixed;
+  left: 50%;
+  z-index: 72;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(43, 27, 61, 0.84);
+  color: #fff8f0;
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
+  box-shadow: 0 8px 20px rgba(25, 14, 38, 0.35);
+  cursor: pointer;
+  transition: opacity 180ms ease, transform 180ms ease, top 280ms cubic-bezier(0.22, 1, 0.36, 1), background 150ms ease;
+}
+.room-sheet-float-close:hover {
+  background: rgba(43, 27, 61, 0.96);
 }
 .room-sheet-panel {
-  width: 100%;
-  max-width: 820px;
+  position: fixed;
+  z-index: 71;
   background: var(--bg);
-  border-radius: 26px 26px 0 0;
+  border-radius: 26px;
   box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  transition: height 260ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 220ms ease;
+  transition:
+    top 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    bottom 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    left 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    right 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 240ms ease,
+    max-width 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .room-sheet-panel.dragging {
   transition: none;
@@ -768,28 +791,29 @@ img {
 .room-sheet-panel.expanded {
   border-radius: 0;
 }
-.room-sheet-handle-bar {
+.room-sheet-appbar {
   flex-shrink: 0;
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: center;
-  position: relative;
-  padding: 10px 14px 8px;
-  background: var(--card);
-  border-bottom: 1px solid var(--border);
-  touch-action: none;
-  cursor: grab;
-  user-select: none;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid transparent;
+  z-index: 2;
 }
-.room-sheet-handle-pill {
-  width: 44px;
-  height: 5px;
-  border-radius: 999px;
-  background: var(--border);
+.room-sheet-header-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .room-sheet-body {
   flex: 1;
   overflow-y: auto;
   overscroll-behavior-y: contain;
-  padding: 14px 16px 32px;
+  padding: 6px 16px 32px;
 }

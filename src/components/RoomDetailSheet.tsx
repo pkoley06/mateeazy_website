@@ -1,18 +1,24 @@
-import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Maximize2, Minimize2, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, MoreVertical, Share2 } from 'lucide-react';
 import type { DiscoveryCard } from '../types/api';
 import { RoomDetailContent } from '../pages/RoomDetailPage';
 
-const PREVIEW_RATIO = 0.58;
-const EXPAND_THRESHOLD = 0.72;
-const DISMISS_THRESHOLD = 0.34;
+const SNAP_EXPAND_PROGRESS = 0.18;
+const SNAP_COLLAPSE_PROGRESS = 0.82;
+const DISMISS_DRAG_PX = 95;
+const EXPAND_DRAG_PX = 180;
 
 /**
- * Overlaid expandable room details sheet over Discover:
- * - Opens at ~58% viewport height (Discover stays mounted & scroll position intact).
- * - Dragging handle or scrolling up expands smoothly to 100% full screen.
- * - Dragging handle down or pulling down when inner scrollTop === 0 minimizes back to preview.
- * - Pulling down again from preview dismisses the sheet.
+ * Floating popup window over Discover with gaps on all four sides:
+ * - Opens as a rounded floating card (margin on top, bottom, left, right)
+ *   keeping the classic AppBar (back arrow on left + title + three-dot menu)
+ *   with no top minimize handle pill.
+ * - One continuous scroll/drag collapses all four gaps and corner radii to 0
+ *   and carries leftover scroll straight into the room content (no stop).
+ * - Scrolling back up at scrollTop === 0 shrinks smoothly back into the
+ *   floating four-sided popup window without accidentally closing.
+ * - Click Back, pull down from popup state, click any dimmed gap around the
+ *   window, or press Escape to dismiss cleanly.
  */
 export function RoomDetailSheet({
   card,
@@ -21,159 +27,313 @@ export function RoomDetailSheet({
   card: DiscoveryCard;
   onClose: () => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const [dragHeightPx, setDragHeightPx] = useState<number | null>(null);
+  // 0 = floating 4-side-gapped popup window, 1 = full screen edge-to-edge
+  const [progress, setProgress] = useState(0);
+  const [dismissOffsetPx, setDismissOffsetPx] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [scrollFrost, setScrollFrost] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const progressRef = useRef(0);
   const bodyRef = useRef<HTMLDivElement | null>(null);
-  const startYRef = useRef<number | null>(null);
-  const startHRef = useRef<number>(0);
-  const touchPullRef = useRef<number | null>(null);
+  const dragStartYRef = useRef<number | null>(null);
+  const dragLastYRef = useRef(0);
+  const dragAccumDyRef = useRef(0);
+  const startedExpandedRef = useRef(false);
+  const modeRef = useRef<'none' | 'expand' | 'dismiss' | 'scroll'>('none');
+
+  const setProgressLive = useCallback((next: number) => {
+    const clamped = Math.max(0, Math.min(1, next));
+    progressRef.current = clamped;
+    setProgress(clamped);
+  }, []);
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (menuOpen) setMenuOpen(false);
+        else onClose();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKey);
     };
-  }, [onClose]);
+  }, [menuOpen, onClose]);
 
-  const vh = () => window.innerHeight || 800;
-
-  // Handle drag gesture on the top handle bar
-  const onHandlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest('button')) return;
-    startYRef.current = e.clientY;
-    startHRef.current = expanded ? vh() : Math.round(vh() * PREVIEW_RATIO);
-    e.currentTarget.setPointerCapture(e.pointerId);
-  };
-
-  const onHandlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (startYRef.current === null) return;
-    const dy = startYRef.current - e.clientY;
-    const nextH = Math.max(120, Math.min(vh(), startHRef.current + dy));
-    setDragHeightPx(nextH);
-  };
-
-  const onHandlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (startYRef.current === null) return;
-    const dy = startYRef.current - e.clientY;
-    const finalH = Math.max(120, Math.min(vh(), startHRef.current + dy));
-    const ratio = finalH / vh();
-    startYRef.current = null;
-    setDragHeightPx(null);
-
-    if (expanded) {
-      if (dy < -50 || ratio < EXPAND_THRESHOLD) {
-        setExpanded(false);
+  const snapAfterGesture = useCallback(
+    (finalProgress: number, startedExpanded: boolean, dismissPx: number, accumDy: number) => {
+      setDragging(false);
+      if (!startedExpanded) {
+        if (dismissPx >= DISMISS_DRAG_PX) {
+          onClose();
+          return;
+        }
+        setDismissOffsetPx(0);
+        if (finalProgress >= SNAP_EXPAND_PROGRESS || accumDy > 36) {
+          setProgressLive(1);
+        } else {
+          setProgressLive(0);
+        }
+        return;
       }
-    } else {
-      if (dy > 45 || ratio > EXPAND_THRESHOLD) {
-        setExpanded(true);
-      } else if (dy < -65 || ratio < DISMISS_THRESHOLD) {
-        onClose();
+      if (finalProgress <= SNAP_COLLAPSE_PROGRESS || accumDy < -45) {
+        if (bodyRef.current) bodyRef.current.scrollTop = 0;
+        setScrollFrost(0);
+        setProgressLive(0);
+      } else {
+        setProgressLive(1);
       }
-    }
-  };
+    },
+    [onClose, setProgressLive]
+  );
 
-  // Scroll handoff: scrolling up in preview expands; pulling down at scrollTop===0 minimizes/dismisses
-  const onBodyWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+  // Non-passive wheel & touch listeners with seamless overflow handoff so
+  // scrolling from popup -> full screen -> content happens in ONE gesture.
+  useEffect(() => {
     const el = bodyRef.current;
     if (!el) return;
-    if (!expanded && e.deltaY > 18) {
-      setExpanded(true);
-    } else if (expanded && el.scrollTop <= 0 && e.deltaY < -35) {
-      setExpanded(false);
+
+    const onScroll = () => {
+      setScrollFrost(Math.max(0, Math.min(1, el.scrollTop / 56)));
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      const current = progressRef.current;
+      if (e.deltaY > 0) {
+        if (current < 0.999) {
+          const remainingPx = (1 - current) * EXPAND_DRAG_PX;
+          if (e.deltaY <= remainingPx) {
+            e.preventDefault();
+            setDragging(false);
+            setDismissOffsetPx(0);
+            setProgressLive(current + e.deltaY / EXPAND_DRAG_PX);
+          } else {
+            // Reached full screen mid-wheel: carry leftover delta right into content.
+            setDragging(false);
+            setDismissOffsetPx(0);
+            setProgressLive(1);
+            el.scrollTop += e.deltaY - remainingPx;
+            e.preventDefault();
+          }
+        }
+        return;
+      }
+
+      if (e.deltaY < 0 && current >= 0.999 && el.scrollTop <= 1) {
+        e.preventDefault();
+        setDragging(false);
+        el.scrollTop = 0;
+        setScrollFrost(0);
+        setProgressLive(0);
+      }
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      dragStartYRef.current = e.touches[0].clientY;
+      dragLastYRef.current = e.touches[0].clientY;
+      dragAccumDyRef.current = 0;
+      startedExpandedRef.current = progressRef.current >= 0.99;
+      modeRef.current = 'none';
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (dragStartYRef.current === null) return;
+      const clientY = e.touches[0].clientY;
+      const dyUp = dragLastYRef.current - clientY; // positive = finger moved up (scroll down)
+      dragLastYRef.current = clientY;
+      dragAccumDyRef.current += dyUp;
+
+      if (modeRef.current === 'none') {
+        if (Math.abs(dragAccumDyRef.current) < 5) return;
+        if (!startedExpandedRef.current) {
+          modeRef.current = dragAccumDyRef.current >= 0 ? 'expand' : 'dismiss';
+          setDragging(true);
+        } else if (el.scrollTop <= 1 && dyUp < 0) {
+          modeRef.current = 'expand';
+          setDragging(true);
+        } else {
+          modeRef.current = 'scroll';
+        }
+      }
+
+      if (modeRef.current === 'expand') {
+        e.preventDefault();
+        setDismissOffsetPx(0);
+        if (dyUp > 0) {
+          const remainingPx = (1 - progressRef.current) * EXPAND_DRAG_PX;
+          if (dyUp <= remainingPx) {
+            setProgressLive(progressRef.current + dyUp / EXPAND_DRAG_PX);
+          } else {
+            // Reached full screen mid-swipe: seamlessly scroll content in the same drag.
+            setProgressLive(1);
+            setDragging(false);
+            modeRef.current = 'scroll';
+            el.scrollTop += dyUp - remainingPx;
+          }
+        } else {
+          setProgressLive(progressRef.current + dyUp / EXPAND_DRAG_PX);
+        }
+      } else if (modeRef.current === 'dismiss') {
+        e.preventDefault();
+        setDismissOffsetPx(Math.min(220, Math.max(0, -dragAccumDyRef.current)));
+      }
+    };
+
+    const onTouchEnd = () => {
+      if (modeRef.current === 'expand' || modeRef.current === 'dismiss') {
+        snapAfterGesture(
+          progressRef.current,
+          startedExpandedRef.current,
+          Math.max(0, -dragAccumDyRef.current),
+          dragAccumDyRef.current
+        );
+      }
+      dragStartYRef.current = null;
+      modeRef.current = 'none';
+    };
+
+    el.addEventListener('scroll', onScroll, { passive: true });
+    el.addEventListener('wheel', onWheel, { passive: false });
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd);
+    el.addEventListener('touchcancel', onTouchEnd);
+
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, [setProgressLive, snapAfterGesture]);
+
+  const handleShare = async () => {
+    setMenuOpen(false);
+    if (!card.listingId) return;
+    const url = `https://mateeazy.in/room/${card.listingId}`;
+    const text = `Check out this room on MateEazy: ${card.title || card.localityName}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: card.title || 'MateEazy Room', text, url });
+        return;
+      } catch {
+        // fallback to clipboard
+      }
     }
+    await navigator.clipboard.writeText(`${text}\n${url}`);
   };
 
-  const onBodyTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    const el = bodyRef.current;
-    if (!el) return;
-    if (!expanded || el.scrollTop <= 0) {
-      touchPullRef.current = e.touches[0].clientY;
-    } else {
-      touchPullRef.current = null;
-    }
-  };
+  const radiusPx = Math.round(26 * (1 - progress));
+  const sheetTitle = card.title || card.localityName || 'Room details';
+  const expanded = progress >= 0.99;
 
-  const onBodyTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (touchPullRef.current === null) return;
-    const el = bodyRef.current;
-    const dy = touchPullRef.current - e.changedTouches[0].clientY;
-    touchPullRef.current = null;
-    if (!expanded) {
-      if (dy > 50) setExpanded(true);
-      else if (dy < -80) onClose();
-    } else if (el && el.scrollTop <= 0 && dy < -70) {
-      setExpanded(false);
-    }
-  };
-
-  const heightStyle =
-    dragHeightPx !== null
-      ? `${dragHeightPx}px`
-      : expanded
-      ? '100dvh'
-      : `${Math.round(PREVIEW_RATIO * 100)}dvh`;
+  // Interpolate gaps on all four sides: 0 -> full screen edge-to-edge
+  const topGapDvh = 11 * (1 - progress);
+  const bottomGapDvh = 8 * (1 - progress);
+  const sideGapPx = Math.round(16 * (1 - progress));
 
   return (
     <div
       className="room-sheet-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label={card.title || 'Room details'}
+      aria-label={sheetTitle}
       onClick={onClose}
     >
       <div
-        className={`room-sheet-panel${expanded ? ' expanded' : ''}${dragHeightPx !== null ? ' dragging' : ''}`}
-        style={{ height: heightStyle }}
-        onClick={(e) => e.stopPropagation()}
+        className={`room-sheet-panel${expanded ? ' expanded' : ''}${dragging ? ' dragging' : ''}`}
+        style={{
+          top: `calc(${topGapDvh.toFixed(2)}dvh + ${dismissOffsetPx}px)`,
+          bottom: `calc(${bottomGapDvh.toFixed(2)}dvh - ${dismissOffsetPx}px)`,
+          left: `${sideGapPx}px`,
+          right: `${sideGapPx}px`,
+          borderRadius: `${radiusPx}px`,
+          maxWidth: expanded ? '100%' : '820px',
+          margin: '0 auto',
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (menuOpen) setMenuOpen(false);
+        }}
       >
         <div
-          className="room-sheet-handle-bar"
-          onPointerDown={onHandlePointerDown}
-          onPointerMove={onHandlePointerMove}
-          onPointerUp={onHandlePointerUp}
-          onPointerCancel={() => {
-            startYRef.current = null;
-            setDragHeightPx(null);
+          className="room-sheet-appbar"
+          style={{
+            background: scrollFrost > 0.02 ? `color-mix(in srgb, var(--bg) ${Math.round(86 * scrollFrost)}%, transparent)` : 'transparent',
+            borderBottomColor: scrollFrost > 0.02 ? `color-mix(in srgb, var(--border) ${Math.round(100 * scrollFrost)}%, transparent)` : 'transparent',
+            backdropFilter: scrollFrost > 0.05 ? `blur(${Math.round(12 * scrollFrost)}px)` : 'none',
           }}
         >
-          <div className="room-sheet-handle-pill" />
-          <div style={{ position: 'absolute', right: 10, display: 'flex', gap: 4 }}>
+          <button
+            type="button"
+            className="icon-circle-btn"
+            style={{ width: 40, height: 40, flexShrink: 0 }}
+            aria-label="Back"
+            title="Back"
+            onClick={onClose}
+          >
+            <ArrowLeft size={19} />
+          </button>
+
+          <span
+            className="room-sheet-header-title"
+            style={{ opacity: scrollFrost }}
+          >
+            {sheetTitle}
+          </span>
+
+          <div style={{ position: 'relative', flexShrink: 0 }}>
             <button
               type="button"
               className="icon-circle-btn"
-              style={{ width: 32, height: 32 }}
-              aria-label={expanded ? 'Minimize sheet' : 'Expand full screen'}
-              title={expanded ? 'Minimize' : 'Expand'}
-              onClick={() => setExpanded((e) => !e)}
+              style={{ width: 40, height: 40 }}
+              aria-label="More options"
+              title="More options"
+              onClick={(e) => {
+                e.stopPropagation();
+                setMenuOpen((o) => !o);
+              }}
             >
-              {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              <MoreVertical size={18} />
             </button>
-            <button
-              type="button"
-              className="icon-circle-btn"
-              style={{ width: 32, height: 32 }}
-              aria-label="Close room details"
-              title="Close"
-              onClick={() => (expanded ? setExpanded(false) : onClose())}
-            >
-              {expanded ? <ChevronDown size={16} /> : <X size={15} />}
-            </button>
+            {menuOpen && (
+              <div
+                className="card"
+                style={{
+                  position: 'absolute',
+                  top: 46,
+                  right: 0,
+                  minWidth: 180,
+                  padding: 6,
+                  zIndex: 80,
+                  boxShadow: 'var(--shadow-lg)',
+                }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  style={{ width: '100%', justifyContent: 'flex-start', padding: '10px 12px' }}
+                  onClick={() => void handleShare()}
+                >
+                  <Share2 size={15} />
+                  <span>Share room</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
         <div
           ref={bodyRef}
           className="room-sheet-body"
-          onWheel={onBodyWheel}
-          onTouchStart={onBodyTouchStart}
-          onTouchEnd={onBodyTouchEnd}
+          style={{ overflowY: expanded ? 'auto' : 'hidden' }}
         >
           {card.listingId && (
             <RoomDetailContent id={card.listingId} passedCard={card} inSheet />

@@ -471,13 +471,17 @@ function ChatThread() {
 
   const submitRating = async (score: number) => {
     if (!conversationId) return;
+    const wasEdit = Boolean(ratingState?.myRating);
     setRatingSaving(true);
     try {
       const updated = await chatApi.submitRating(conversationId, score);
-      setRatingState(updated);
+      setRatingState({
+        ...updated,
+        shouldPrompt: updated.myRating ? false : updated.shouldPrompt,
+      });
       setRatingModalOpen(false);
       setInlineScore(0);
-      showToast(ratingState?.myRating ? 'Rating updated' : 'Thanks for your rating!', 'success');
+      showToast(wasEdit ? 'Rating updated' : 'Thanks for your rating!', 'success');
     } catch (err) {
       fail(err, 'Could not save rating');
     } finally {
@@ -677,7 +681,7 @@ function ChatThread() {
       </div>
 
       {/* Automatic non-intrusive rating prompt */}
-      {!conversation?.participant?.isTeam && ratingState?.shouldPrompt && (
+      {!conversation?.participant?.isTeam && ratingState?.shouldPrompt && !ratingState?.myRating && (
         <div
           className="card"
           style={{

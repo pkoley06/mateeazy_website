@@ -745,35 +745,20 @@ img {
   position: fixed;
   inset: 0;
   z-index: 70;
-  background: rgba(25, 14, 38, 0.56);
-  backdrop-filter: blur(3px);
+  background: rgba(43, 27, 61, 0.48);
+  backdrop-filter: blur(6px);
 }
-.room-sheet-float-close {
-  position: fixed;
-  left: 50%;
-  z-index: 72;
-  width: 40px;
-  height: 40px;
-  border-radius: 999px;
-  border: 0;
-  background: rgba(43, 27, 61, 0.84);
-  color: #fff8f0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 8px 20px rgba(25, 14, 38, 0.35);
-  cursor: pointer;
-  transition: opacity 180ms ease, transform 180ms ease, top 280ms cubic-bezier(0.22, 1, 0.36, 1), background 150ms ease;
-}
-.room-sheet-float-close:hover {
-  background: rgba(43, 27, 61, 0.96);
+[data-theme="dark"] .room-sheet-backdrop {
+  background: rgba(11, 5, 19, 0.72);
+  backdrop-filter: blur(10px);
 }
 .room-sheet-panel {
   position: fixed;
   z-index: 71;
   background: var(--bg);
   border-radius: 26px;
-  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--border);
+  box-shadow: 0 20px 52px rgba(43, 27, 61, 0.24);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -783,13 +768,43 @@ img {
     left 280ms cubic-bezier(0.22, 1, 0.36, 1),
     right 280ms cubic-bezier(0.22, 1, 0.36, 1),
     border-radius 240ms ease,
-    max-width 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    max-width 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 240ms ease,
+    border-color 240ms ease,
+    box-shadow 240ms ease;
+}
+[data-theme="dark"] .room-sheet-panel {
+  background: #342347;
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.65),
+    0 0 28px rgba(203, 182, 232, 0.12);
+}
+.room-sheet-panel::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 36px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--bg));
+  transition: opacity 200ms ease;
+}
+[data-theme="dark"] .room-sheet-panel::after {
+  background: linear-gradient(to bottom, transparent, rgba(52, 35, 71, 0.94));
 }
 .room-sheet-panel.dragging {
   transition: none;
 }
 .room-sheet-panel.expanded {
   border-radius: 0;
+  border-color: transparent;
+  box-shadow: none;
+  background: var(--bg);
+}
+.room-sheet-panel.expanded::after {
+  opacity: 0;
 }
 .room-sheet-appbar {
   flex-shrink: 0;
